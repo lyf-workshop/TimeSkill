@@ -3,7 +3,8 @@ import { stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { agentCommand, matchesServer, readJson, readServer, run } from './lifepilot-agent-cli.mjs';
+import { agentCommand, matchesServer, readJson, readServer, registrationArgs, run } from './lifepilot-agent-cli.mjs';
+import { agentClients, isAgentClient } from '../src/shared/agent-clients.mjs';
 import { installAgentSkills } from './lifepilot-install-skills.mjs';
 import { ensureOnboardingService, verifyOnboardingClient } from './lifepilot-onboarding.mjs';
 
@@ -17,7 +18,7 @@ async function skillWorkspace(command, agent, override) {
     if (!(await stat(workspace)).isDirectory()) throw new Error('--workspace 需要指向已有的 Agent 工作区目录。');
     return workspace;
   }
-  if (agent === 'codex') return undefined;
+  if (agent !== 'openclaw') return undefined;
   const entries = await readJson(command, ['agents', 'list', '--json'], '查找 OpenClaw 工作区');
   const workspace = Array.isArray(entries) && (entries.find(entry => entry.isDefault) ?? entries[0])?.workspace;
   if (typeof workspace !== 'string' || !isAbsolute(workspace)) throw new Error('找不到 OpenClaw 的本机工作区。可用 --workspace 指定已有目录。');
@@ -25,8 +26,9 @@ async function skillWorkspace(command, agent, override) {
 }
 
 async function connect({ agent, cli, workspace }) {
-  if (agent !== 'codex' && agent !== 'openclaw') throw new Error('--agent 请选择 codex 或 openclaw。');
+  if (!isAgentClient(agent)) throw new Error('--agent 可选 ' + agentClients.join('、') + '。');
   const command = await agentCommand(agent, cli);
+  command.cwd = resolve(workspace || process.cwd());
   const args = [bridge, '--client', agent];
   const existing = await readServer(command, agent);
   if (existing && !matchesServer(existing, agent, args)) {
@@ -39,20 +41,17 @@ async function connect({ agent, cli, workspace }) {
     throw new Error('原个人服务尚未提供工作台登录链接。请保留 data/onboarding，更新并重启这份安装的服务，再重新接入。');
   }
   if (!existing) {
-    const registration = agent === 'codex'
-      ? ['mcp', 'add', serverName, '--', process.execPath, ...args]
-      : ['mcp', 'add', serverName, '--command', process.execPath, ...args.map(arg => `--arg=${arg}`), '--no-probe'];
-    await run(command, registration, '注册 LifePilot MCP');
+    await run(command, await registrationArgs(agent, args), '注册 LifePilot MCP');
   }
   const registered = await readServer(command, agent);
   if (!registered || !matchesServer(registered, agent, args)) throw new Error('客户端注册后未返回预期的 LifePilot 连接。');
-  const installed = await installAgentSkills({ agent, project, workspace: workspaceDirectory });
+  const installed = await installAgentSkills({ agent, project, workspace: workspaceDirectory, command });
   return { agent, url: state.url, ...(identity.workbenchUrl && { workbenchUrl: identity.workbenchUrl }),
     status: existing ? 'reused' : 'connected', ...installed };
 }
 
 function printUsage() {
-  console.log('npm run connect -- --agent codex|openclaw\n' +
+  console.log('npm run connect -- --agent codex|openclaw|claude|gemini|qoder\n' +
     '可选 --cli <客户端 CLI 文件>、--workspace <目标工作区>、--json\n' +
     'npm run connect -- --app feishu|gmail|google-tasks|notion|github\n' +
     'npm run connect -- --calendar icloud|google\n' +
@@ -61,10 +60,10 @@ function printUsage() {
     'npm run connect -- --calendar icloud --all [--set-default] [--json]\n' +
     'npm run connect -- --calendar auto|icloud|google --status [--json]\n' +
     'npm run connect -- --calendar local|icloud|google --set-default [--json]\n' +
-    '日历操作可用 --client codex|openclaw 指定当前 Agent\n' +
+    '日历操作可用 --client codex|openclaw|claude|gemini|qoder 指定当前 Agent\n' +
     'npm run connect -- --open-workbench [--json]（首页），--open-workbench-calendar 打开日历\n' +
-    'npm run connect -- --workbench-link [--page home|calendar] [--browser-location auto|same-device|remote] [--login-minutes 1..15] [--client codex|openclaw] [--json]\n' +
-    'npm run connect -- --workbench-info --client openclaw|codex [--workspace-id UUID] --json\n' +
+    'npm run connect -- --workbench-link [--page home|calendar] [--browser-location auto|same-device|remote] [--login-minutes 1..15] [--client codex|openclaw|claude|gemini|qoder] [--json]\n' +
+    'npm run connect -- --workbench-info --client codex|openclaw|claude|gemini|qoder [--workspace-id UUID] --json\n' +
     'npm run connect -- --open-workbench --workspace-id UUID [--ssh HOST] [--container NAME] --remote-project /absolute/path [--local-port PORT]\n' +
     'npm run connect -- --calendar icloud --use-saved-password-for <同一 Apple 账户的邮箱>\n' +
     'npm run connect -- --copy-workbench-key');
@@ -100,8 +99,8 @@ try {
     throw new Error('读取已授权账户的全部日历请使用 --calendar icloud --all，可加 --set-default。');
   }
   else if (values.wait && (calendar !== 'icloud' || !values.open)) throw new Error('等待浏览器授权请使用 --calendar icloud --open --wait。');
-  else if (values.client !== undefined && (!(calendar || opening || info || link) || !['codex', 'openclaw'].includes(values.client))) {
-    throw new Error('日历和工作台的 --client 请选择 codex 或 openclaw。');
+  else if (values.client !== undefined && (!(calendar || opening || info || link) || !isAgentClient(values.client))) {
+    throw new Error('日历和工作台的 --client 可选 ' + agentClients.join('、') + '。');
   } else if ((values.status || calendar === 'auto') && (!['icloud', 'google', 'auto'].includes(calendar)
       || !values.status || values.open || values.reconnect || setDefault || useSavedPasswordFor !== undefined)) {
     throw new Error('检查常用日历请使用 --calendar auto --status。');

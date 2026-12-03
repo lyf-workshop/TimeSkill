@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { toolDefinitions } from '../src/shared/timeagent.mjs';
+import { agentClients, isAgentClient } from '../src/shared/agent-clients.mjs';
 import { createCalendarBrowserSessions, registerPath, progressPath, exchangePath, skipPath } from '../src/server/calendar-handoff.mjs';
 import { parsePublicOrigin, isPublicWorkbenchHost, isWorkbenchNavigation } from '../src/server/request-origin.mjs';
 
@@ -46,7 +47,7 @@ const managed = Object.freeze({
   },
   github: { keys: ['GITHUB_TOKEN', 'GITHUB_OWNER', 'GITHUB_REPO'], tools: ['github_issues_list', 'github_issue_create'] },
 });
-const clients = ['codex', 'openclaw'];
+const originalClients = ['codex', 'openclaw'];
 const tokenValid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const newToken = () => randomBytes(32).toString('base64url');
 const starts = new Map();
@@ -132,14 +133,27 @@ export async function getOnboardingState({ root = defaultRoot, port = 4313 } = {
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new OnboardingError('LifePilot 服务端口无效。');
     await prepareStateDir(stateDir);
     await writeConfig(file, { version: 1, port: await choosePort(port), workbenchToken: newToken(),
-      clients: Object.fromEntries(clients.map(client => [client, newToken()])) }, true);
+      clients: Object.fromEntries(agentClients.map(client => [client, newToken()])) }, true);
     settings = await readConfig(file, settingsInvalid);
   }
-  const tokens = [settings?.workbenchToken, ...clients.map(client => settings?.clients?.[client])];
   if (settings?.version !== 1 || !Number.isInteger(settings.port) || settings.port < 1 || settings.port > 65535
-      || tokens.some(token => !tokenValid(token)) || new Set(tokens).size !== tokens.length) {
+      || !tokenValid(settings.workbenchToken) || originalClients.some(client => !tokenValid(settings.clients?.[client]))) {
     throw new OnboardingError(settingsInvalid);
   }
+  // An existing workspace keeps its credentials and port. Atomic, create-only files
+  // give simultaneous installers the same new credential without rewriting settings.json.
+  for (const client of agentClients) {
+    if (Object.hasOwn(settings.clients, client)) continue;
+    const tokenFile = join(stateDir, 'client-' + client + '.json');
+    let record = await readConfig(tokenFile, settingsInvalid);
+    if (record === undefined) {
+      await writeConfig(tokenFile, { token: newToken() }, true);
+      record = await readConfig(tokenFile, settingsInvalid);
+    }
+    settings.clients[client] = record?.token;
+  }
+  const tokens = [settings.workbenchToken, ...agentClients.map(client => settings.clients[client])];
+  if (tokens.some(token => !tokenValid(token)) || new Set(tokens).size !== tokens.length) throw new OnboardingError(settingsInvalid);
   return { root, stateDir, url: `http://${host}:${settings.port}`, settings };
 }
 
@@ -452,7 +466,7 @@ export async function ensureOnboardingService(options = {}) {
 }
 
 export async function verifyOnboardingClient(state, client, {identity = false} = {}) {
-  if (!clients.includes(client)) throw new OnboardingError('请选择 codex 或 openclaw。');
+  if (!isAgentClient(client)) throw new OnboardingError('不支持的 Agent 客户端。');
   const status = await serviceProbe(state);
   if (!status?.ready) throw new OnboardingError('LifePilot 私人工作区服务尚未就绪。');
   try {
@@ -461,6 +475,10 @@ export async function verifyOnboardingClient(state, client, {identity = false} =
       headers: { Authorization: `Bearer ${state.settings.clients[client]}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ tool: 'list_tools', arguments: {} }),
     });
+    if ((response.status === 401 || response.status === 403) && !originalClients.includes(client)) {
+      await response.body?.cancel();
+      throw new OnboardingError('工作台未识别当前客户端的凭据。若刚升级 TimeSkill，请重启原工作区的本机服务后重试。');
+    }
     const body = await response.json();
     if (!response.ok || body.clientId !== client || body.result?.apiVersion !== 1 || !Array.isArray(body.result.tools)) throw new Error();
     if (!body.result.tools.some(tool => tool.name === 'timeagent_list_events')) {
@@ -572,7 +590,7 @@ async function serve(root) {
     const env = { ...settings.env, AGENT_MODE: 'personal', AGENT_SEED_DEMO: 'false',
       AGENT_TIME_ZONE: new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       AGENT_WORKBENCH_TOKEN: state.settings.workbenchToken,
-      AGENT_SKILL_CLIENTS: JSON.stringify(clients.map(id => ({ id, token: state.settings.clients[id], tools }))),
+      AGENT_SKILL_CLIENTS: JSON.stringify(agentClients.map(id => ({ id, token: state.settings.clients[id], tools }))),
       AGENT_MANAGED_PROVIDER_BINDINGS: Object.fromEntries(Object.entries(settings.connections).map(([id, record]) => [id, record.revision])),
       ...(feishuToken && { AGENT_FEISHU_MANAGED_TOKEN: feishuToken }) };
     const workspace = createApplication({ env, mode: 'personal', file: join(state.stateDir, 'workspace.sqlite'), publicOrigin: settings.publicOrigin,

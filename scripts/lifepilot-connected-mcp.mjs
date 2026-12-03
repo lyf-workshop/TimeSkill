@@ -1,12 +1,14 @@
 import { pathToFileURL } from 'node:url';
-import { ensureOnboardingService, OnboardingError } from './lifepilot-onboarding.mjs';
+import { ensureOnboardingService, OnboardingError, verifyOnboardingClient } from './lifepilot-onboarding.mjs';
+import { agentClients, isAgentClient } from '../src/shared/agent-clients.mjs';
 import { runSkillCommand } from './skill-client.mjs';
 
 async function connectClient(client, options) {
-  if (!['codex', 'openclaw'].includes(client)) throw new OnboardingError('请选择 codex 或 openclaw。');
-  const { url, settings } = await ensureOnboardingService(options);
-  process.env.LIFEPILOT_URL = url;
-  process.env.LIFEPILOT_SKILL_TOKEN = settings.clients[client];
+  if (!isAgentClient(client)) throw new OnboardingError('不支持的 Agent 客户端。');
+  const state = await ensureOnboardingService(options);
+  await verifyOnboardingClient(state, client);
+  process.env.LIFEPILOT_URL = state.url;
+  process.env.LIFEPILOT_SKILL_TOKEN = state.settings.clients[client];
 }
 
 export async function startConnectedMcp(client, options = {}) {
@@ -18,7 +20,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const [flag, client, ...rest] = process.argv.slice(2);
   try {
     if (flag !== '--client' || (rest.length && (rest[0] !== '--call' || !rest[1])))
-      throw new OnboardingError('用法：lifepilot-connected-mcp.mjs --client codex|openclaw [--call TOOL …]');
+      throw new OnboardingError('用法：lifepilot-connected-mcp.mjs --client ' + agentClients.join('|') + ' [--call TOOL …]');
     if (rest.length) {
       await connectClient(client);
       await runSkillCommand(rest.slice(1));

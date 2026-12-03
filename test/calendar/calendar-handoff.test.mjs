@@ -90,3 +90,19 @@ test('a waiting agent resumes its own request only after the browser saves the s
   assert.deepEqual(calls, ['opened', 'saved', 'sync']);
   assert.deepEqual(result, { status: 'connected', calendarName: '示例' });
 });
+
+test('calendar setup tickets preserve the originating client for each supported Agent', () => {
+  const key = 'local-test-key';
+  const sessions = createCalendarBrowserSessions(key);
+  for (const client of ['claude', 'gemini', 'qoder']) {
+    const issued = prepareCalendarHandoff(client, key);
+    assert(sessions.register(issued.authorization));
+    const request = { headers: {} };
+    assert(sessions.exchange('TimeAgent-Calendar ' + issued.ticket, {
+      setHeader(_, value) { request.headers.cookie = value.split(';')[0]; },
+    }));
+    assert.equal(sessions.clientFor(request), client);
+    assert.equal(sessions.progress(issued.authorization), 'opened');
+  }
+  assert.throws(() => prepareCalendarHandoff('unknown', key), /客户端无效/);
+});

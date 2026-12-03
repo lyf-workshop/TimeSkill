@@ -62,7 +62,18 @@ export async function installTimeSkill({ project, root, sourceProject = project 
   await installOne(project, 'timeskill', join(root, 'timeskill'), sourceProject);
 }
 
-export async function installAgentSkills({ agent, project, workspace, userSkillDirectory = join(homedir(), '.agents', 'skills') }) {
+export async function installAgentSkills({ agent, project, workspace, userSkillDirectory, command }) {
+  if (['claude', 'gemini', 'qoder'].includes(agent)) {
+    const hostDirectory = { claude: '.claude', gemini: '.gemini', qoder: '.qoder' }[agent];
+    const userConfig = { claude: process.env.CLAUDE_CONFIG_DIR,
+      gemini: process.env.GEMINI_CLI_HOME && join(process.env.GEMINI_CLI_HOME, '.gemini') }[agent] || join(homedir(), hostDirectory);
+    const config = agent === 'qoder' ? (await import('./lifepilot-qoder-client.mjs')).qoderSkillConfig(command, workspace)
+      : workspace ? join(workspace, hostDirectory) : userConfig;
+    const root = userSkillDirectory ?? join(config, 'skills');
+    await installTimeSkill({ project, root });
+    return { skills: 1, skillDirectory: root };
+  }
+  userSkillDirectory ??= join(homedir(), '.agents', 'skills');
   // Codex searches user skills from unrelated repositories. An explicit workspace stays project-scoped.
   const userWide = agent === 'codex' && !workspace;
   const names = userWide ? primary : ['lifepilot-setup', ...(await import('../src/server/skill-catalog.mjs')).skillCatalog.map(skill => skill.id)];

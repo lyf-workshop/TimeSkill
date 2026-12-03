@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { isAgentClient } from '../src/shared/agent-clients.mjs';
 import { appleAccountPage, openDesktopUrl, openWindowsTerminal } from './lifepilot-local-window.mjs';
 
 const usage = 'npm run connect -- --calendar icloud|google';
@@ -156,7 +157,7 @@ async function chooseIcloudAccount(input, output, { hasSavedAccount, loadSavedAc
 }
 
 export async function syncSelectedCalendar(provider, calendarId, client = 'codex', { service, fetch = globalThis.fetch } = {}) {
-  if (!['codex', 'openclaw'].includes(client)) throw new CalendarInputError('请选择当前使用的 Codex 或 OpenClaw。');
+  if (!isAgentClient(client)) throw new CalendarInputError('不支持的日历客户端。');
   const getService = service ?? (await import('./lifepilot-onboarding.mjs')).ensureOnboardingService;
   const { url, settings } = await getService();
   const response = await fetch(new URL('/api/skill/v1', url), {
@@ -223,7 +224,7 @@ export async function openGoogleCalendar({ reconnect = false, client = 'codex', 
     if (checked.status !== 'not-connected') return checked;
   }
   const script = fileURLToPath(new URL('./lifepilot-connect.mjs', import.meta.url));
-  const args = ['--calendar', 'google', ...(client === 'openclaw' ? ['--client', client] : [])];
+  const args = ['--calendar', 'google', ...(client !== 'codex' ? ['--client', client] : [])];
   const command = 'npm run connect -- ' + args.join(' ');
   if (platform === 'win32' && launch({ title: 'TimeSkill - 连接 Google 日历', script, args })) {
     return { status: 'awaiting-authorization', message: '已打开本机 Google 日历接入窗口。请在窗口中输入该日历的 OAuth 凭据。' };
@@ -251,7 +252,7 @@ export async function openIcloudCalendar({ reconnect = false, statusOnly = false
   try { browser = await openBrowser({ client, wait }); } catch { /* Desktop guide unavailable; use the terminal below. */ }
   if (browser) return browser;
   const script = fileURLToPath(new URL('./lifepilot-connect.mjs', import.meta.url));
-  const args = ['--calendar', 'icloud', ...(client === 'openclaw' ? ['--client', client] : [])];
+  const args = ['--calendar', 'icloud', ...(client !== 'codex' ? ['--client', client] : [])];
   if (platform === 'win32' && launch({ title: 'TimeSkill - 连接 Apple 日历', script, args })) {
     return { status: 'awaiting-authorization', message: '已打开本机 Apple 日历授权窗口。按窗口提示选择日历，首次连接可在窗口中打开 Apple 账户页生成 App 专用密码。' };
   }

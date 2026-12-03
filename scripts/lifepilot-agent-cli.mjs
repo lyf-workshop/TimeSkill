@@ -1,11 +1,15 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, stat } from 'node:fs/promises';
+import { access, readFile, stat } from 'node:fs/promises';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const serverName = 'lifepilot';
+const packages = {
+  codex: ['@openai/codex'], openclaw: ['openclaw'], claude: ['@anthropic-ai/claude-code'],
+  gemini: ['@google/gemini-cli'], qoder: ['@qoder-ai/qodercli', '@qodercn-ai/qoderclicn'],
+};
 
 async function isFile(path) {
   try { return (await stat(path)).isFile(); }
@@ -25,15 +29,27 @@ export async function agentCommand(agent, override) {
 
   const directories = (process.env.PATH || '').split(delimiter).map(path => path.trim().replace(/^"|"$/g, ''));
   for (const directory of directories.filter(Boolean)) {
-    const candidate = join(directory, process.platform === 'win32' ? `${agent}.exe` : agent);
-    if (await isFile(candidate)) {
-      await access(candidate, constants.X_OK);
-      return { file: candidate, prefix: [] };
+    const names = agent === 'qoder' ? ['qoder', 'qodercli', 'qodercn', 'qoderclicn'] : [agent];
+    for (const name of names) {
+      const candidate = join(directory, process.platform === 'win32' ? `${name}.exe` : name);
+      if (await isFile(candidate)) {
+        await access(candidate, constants.X_OK);
+        return { file: candidate, prefix: [] };
+      }
     }
     if (process.platform !== 'win32') continue;
-    const entry = agent === 'codex' ? ['@openai', 'codex', 'bin', 'codex.js'] : ['openclaw', 'openclaw.mjs'];
-    const bundled = join(directory, 'node_modules', ...entry);
-    if (await isFile(bundled)) return { file: process.execPath, prefix: [bundled] };
+    for (const pkg of packages[agent] ?? []) {
+      const root = join(directory, 'node_modules', pkg);
+      if (!(await isFile(join(root, 'package.json')))) continue;
+      const { bin } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      const entry = typeof bin === 'string' ? bin : names.map(name => bin?.[name]).find(Boolean);
+      if (!entry) continue;
+      const path = resolve(root, entry);
+      if (await isFile(path)) {
+        if (/\.exe$/i.test(path)) return { file: path, prefix: [] };
+        return { file: process.execPath, prefix: [path] };
+      }
+    }
   }
   throw new Error(`没有找到 ${agent} CLI。请先安装该客户端，或用 --cli 指定现有 CLI 的文件路径。`);
 }
@@ -41,7 +57,7 @@ export async function agentCommand(agent, override) {
 export async function run(command, args, action) {
   return new Promise((fulfill, reject) => {
     const child = spawn(command.file, [...command.prefix, ...args], {
-      cwd: project, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal: AbortSignal.timeout(70_000),
+      cwd: command.cwd ?? project, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal: AbortSignal.timeout(70_000),
     });
     let output = '';
     child.stdout.setEncoding('utf8');
@@ -64,10 +80,26 @@ export async function readJson(command, args, action) {
 }
 
 export async function readServer(command, agent) {
+  if (agent === 'qoder') {
+    const { readQoderServer } = await import('./lifepilot-qoder-client.mjs');
+    return readQoderServer(command, run);
+  }
+  if (agent === 'claude' || agent === 'gemini') {
+    const { readExtraServer } = await import('./lifepilot-extra-clients.mjs');
+    return readExtraServer(command, agent, run);
+  }
   const result = await readJson(command, ['mcp', 'list', '--json'], '读取 MCP 配置');
   if (agent === 'codex' && Array.isArray(result)) return result.find(entry => entry.name === serverName);
   if (agent === 'openclaw' && result && typeof result === 'object' && !Array.isArray(result)) return result[serverName];
   throw new Error('客户端 MCP 配置格式无法识别。');
+}
+
+export async function registrationArgs(agent, args) {
+  if (agent === 'qoder') return (await import('./lifepilot-qoder-client.mjs')).qoderRegistration(args);
+  if (agent === 'claude' || agent === 'gemini') return (await import('./lifepilot-extra-clients.mjs')).extraRegistration(agent, args);
+  if (agent === 'codex') return ['mcp', 'add', serverName, '--', process.execPath, ...args];
+  if (agent === 'openclaw') return ['mcp', 'add', serverName, '--command', process.execPath, ...args.map(arg => `--arg=${arg}`), '--no-probe'];
+  throw new Error('未知的 MCP 客户端。');
 }
 
 export function matchesServer(current, agent, args) {

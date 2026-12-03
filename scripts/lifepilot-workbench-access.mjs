@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { assertWorkspace, describeWorkbench, existingWorkbench, issueWorkbenchLaunch, workbenchBookmark, workbenchLaunchUrl } from './lifepilot-open-workbench.mjs';
 import { openDesktopUrl } from './lifepilot-local-window.mjs';
+import { isAgentClient } from '../src/shared/agent-clients.mjs';
 
 const execute = promisify(execFile);
 const quote = word => "'" + word.replaceAll("'", "'\\''") + "'";
@@ -16,7 +17,7 @@ const hopHeaders = new Set(['host','cookie','authorization','proxy-authorization
 
 export function remoteCommand({ssh,container,project,expected,client='openclaw'},mode) {
   assertWorkspace(expected,expected);
-  if (!['ticket','socket'].includes(mode) || !['codex','openclaw'].includes(client)) throw new Error('工作区连接参数无效。');
+  if (!['ticket','socket'].includes(mode) || !isAgentClient(client)) throw new Error('工作区连接参数无效。');
   if (!ssh && !container) throw new Error('请选择 SSH 主机或容器。');
   if (ssh && !/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,200}$/.test(ssh)) throw new Error('SSH 目标需使用受信任的 SSH 配置别名或 user@host。');
   if (container && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container)) throw new Error('请输入 Docker 容器名。');
@@ -117,7 +118,7 @@ export async function connectRemoteWorkbench(options,{open=openDesktopUrl,comman
 }
 
 async function serveRemote(mode,expected,client) {
-  if (!['ticket','socket'].includes(mode) || process.stdout.isTTY || !['codex','openclaw'].includes(client))
+  if (!['ticket','socket'].includes(mode) || process.stdout.isTTY || !isAgentClient(client))
     throw new Error('这是受信任 SSH 或 Docker 通道的内部入口。');
   assertWorkspace(expected,expected);
   const state=await existingWorkbench();

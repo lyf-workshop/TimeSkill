@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isAgentClient } from '../shared/agent-clients.mjs';
 
 export const registerPath = '/_lifepilot_onboarding/calendar-ticket';
 export const progressPath = registerPath + '/progress';
@@ -10,10 +11,11 @@ const sessionLife = 20 * 60_000;
 const random = () => randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const sign = (key, payload) => createHmac('sha256', key).update('register-calendar-ticket:' + payload).digest('hex');
+const authorizationPattern = /^LifePilot (([a-z0-9-]{1,32})\.(\d{13})\.([a-f0-9]{64}))\.([a-f0-9]{64})$/;
 
 // Only the digest travels to the registration endpoint. The browser receives the ticket in its fragment.
 export function prepareCalendarHandoff(client, key, now = Date.now()) {
-  if (!['codex', 'openclaw'].includes(client)) throw new Error('日历连接客户端无效。');
+  if (!isAgentClient(client)) throw new Error('日历连接客户端无效。');
   const ticket = random();
   const payload = [client, now + ticketLife, digest(ticket)].join('.');
   return { ticket, authorization: 'LifePilot ' + payload + '.' + sign(key, payload) };
@@ -54,13 +56,13 @@ export function createCalendarBrowserSessions(key, now = Date.now) {
       return true;
     },
     progress(header) {
-      const identifier = /^LifePilot (?:codex|openclaw)\.\d{13}\.([a-f0-9]{64})\.[a-f0-9]{64}$/.exec(header ?? '')?.[1];
+      const identifier = authorizationPattern.exec(header ?? '')?.[4];
       const record = tickets.get(identifier);
       return record && record.expires > now() && digest(header) === record.receipt ? record.progress : null;
     },
     register(header) {
-      const match = /^LifePilot ((codex|openclaw)\.(\d{13})\.([a-f0-9]{64}))\.([a-f0-9]{64})$/.exec(header ?? '');
-      if (!match) return false;
+      const match = authorizationPattern.exec(header ?? '');
+      if (!match || !isAgentClient(match[2])) return false;
       const [, payload, client, expiry, identifier, signature] = match;
       const expires = Number(expiry);
       if (expires <= now() || expires > now() + ticketLife || !timingSafeEqual(Buffer.from(sign(key, payload)), Buffer.from(signature))) return false;

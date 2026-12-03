@@ -1,16 +1,16 @@
-# 第一次在 Codex 或 OpenClaw 使用 TimeSkill
+# 第一次在个人 Agent 中使用 TimeSkill
 
-TimeSkill 是安装到 Codex 或 OpenClaw 的日程管理 Skill。配套的个人服务在本机运行，两个客户端可用各自的授权连接同一个工作区。下文命令中的 `lifepilot` 是项目原有的服务名。
+TimeSkill 是供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder CLI 调用 的日程管理 Skill。配套的个人服务在本机运行，这些客户端可用各自的授权连接同一个工作区。下文命令中的 `lifepilot` 是项目原有的服务名。
 
 ## 在浏览器打开工作台
 
 只用网页时，打开[我的浏览器工作台](https://timeagent-5d32wd2jis1.qoder.zone/?workspace=browser#home)，可以直接添加日程和待办。收藏这个页面，下次回到同一浏览器就能继续。数据按站点和浏览器分别保存；换设备前，可从日历「导出」保存 ICS。
 
-想查看 Codex 或 OpenClaw 安排的事情，向刚才使用的 Agent 说「打开我的工作台」。个人服务会为这个浏览器解锁它实际使用的工作区；想直接去日历就说「打开我的日历」。如果是管理员代为托管，可使用对方提供的授权工作台地址。[按部署位置打开工作台](installation.md#workbench-location)
+想查看 Agent 安排的事情，向刚才使用的 Agent 说「打开我的工作台」。个人服务会为这个浏览器解锁它实际使用的工作区；想直接去日历就说「打开我的日历」。如果是管理员代为托管，可使用对方提供的授权工作台地址。[按部署位置打开工作台](installation.md#workbench-location)
 
 ## 从对话开始
 
-1. 在工作台的「安装 Skill → 快速开始」点击「复制首次使用指令」，粘贴到自己的 Codex 或 OpenClaw。指令会引导 Agent 接入并打开个人工作台首页。如果已下载项目，可以直接提供本机文件夹位置。安装需要 Node.js 22.16 或更新版本，以及可执行项目命令的客户端和对应 CLI。OpenClaw 须已配置网关与模型。
+1. 在工作台的「安装 Skill → 快速开始」点击「复制首次使用指令」，粘贴到自己的 Agent。指令会引导 Agent 接入并打开个人工作台首页。如果已下载项目，可以直接提供本机文件夹位置。安装需要 Node.js 22.16 或更新版本，以及可执行项目命令的客户端和对应 CLI。OpenClaw 须已配置网关与模型。
 2. 直接说「帮我记下周三下午三点的组会」就能把活动记入个人工作台。问空档时，已连接的常用日历会自动复用。尚未连接时，先按工作台里的记录核对；如果还没有记录，Agent 会告知无法判断实际空闲。需要把手机中的其他安排也算进去时，再按提示授权。
 3. 下次直接问「周三下午有两小时能写实验报告吗？」或「下周有哪些课？」。也可以说「以后优先用另一个日历」，由 Agent 引导更换默认来源。
 
@@ -24,6 +24,11 @@ npm run connect -- --agent codex
 
 # OpenClaw
 npm run connect -- --agent openclaw
+
+# Claude Code、Gemini CLI 或 Qoder CLI，选当前客户端的一行
+npm run connect -- --agent claude
+npm run connect -- --agent gemini
+npm run connect -- --agent qoder
 ```
 
 第一次运行会在 `data/onboarding/` 建立独立的个人工作区。之后接入的客户端共用该工作区。命令使用客户端的 MCP 管理功能注册名为 `lifepilot` 的连接。便携版客户端可加 `--cli <可执行文件或 Node 入口>`，需要在另一个已有项目里安装技能时可加 `--workspace <目标目录>`。安装对话可以继续处理原需求。以后也可以在新对话中试问下面这句话。

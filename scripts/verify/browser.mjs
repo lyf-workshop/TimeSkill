@@ -638,7 +638,7 @@ async function sandboxChecks() {
   await page.locator('.client-shortcuts [data-act=install-client][data-id=OpenClaw]').click();
   const guide = page.locator('.agent-guide');
   assert((await guide.innerText()).includes('npm run connect -- --agent openclaw'));
-  for (const [platform, command] of [['OpenClaw', '--agent openclaw'], ['Qoder', 'qoderclicn mcp add'], ['Codex', '--agent codex']]) {
+  for (const [platform, command] of [['OpenClaw', '--agent openclaw'], ['Qoder', '--agent qoder'], ['Claude Code', '--agent claude'], ['Gemini CLI', '--agent gemini'], ['Codex', '--agent codex']]) {
     const tab = page.locator('[data-act=platform][data-id="' + platform + '"]');
     await tab.click();
     assert.equal(await tab.getAttribute('aria-pressed'), 'true');

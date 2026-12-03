@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { bootstrap, preparePersonalRuntime } from '../../.agents/skills/timeskill/scripts/bootstrap.mjs';
+import { upgradeRuntime } from '../../.agents/skills/timeskill/scripts/upgrade-runtime.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'timeagent-bootstrap-'));
@@ -61,6 +63,43 @@ test('an existing MCP connection or installation receipt cannot be replaced by a
   await writeFile(join(target, 'personal-note'), 'original');
   await assert.rejects(preparePersonalRuntime(options), /已存在/);
   assert.equal(await readFile(join(target, 'personal-note'), 'utf8'), 'original');
+});
+
+test('a managed upgrade preserves private state and edits, preflights conflicts and resumes a partial update', async t => {
+  const { source, target } = await fixture(t);
+  const before = {
+    'package.json': '{"name":"lifepilot","version":"0.2.1"}',
+    'scripts/lifepilot-connect.mjs': 'old connector',
+    'README.md': 'unchanged upstream guide',
+  };
+  for (const [name, bytes] of Object.entries(before)) await writeFile(join(source, name), bytes);
+  const baseline = Object.fromEntries(Object.entries(before).map(([name, bytes]) =>
+    [name, createHash('sha256').update(bytes).digest('hex')]));
+  await preparePersonalRuntime({ source, target, install: stage => mkdir(join(stage, 'node_modules')) });
+  const upgrade = () => upgradeRuntime(source, target, async version => {
+    assert.equal(version, '0.2.1');
+    return baseline;
+  });
+  await mkdir(join(target, 'data'));
+  await writeFile(join(target, 'data', 'settings.json'), 'private original');
+  await writeFile(join(target, 'README.md'), 'local guide');
+  await writeFile(join(target, 'scripts', 'lifepilot-connect.mjs'), 'my customization');
+  await writeFile(join(source, 'package.json'), '{"name":"lifepilot","version":"0.3.0"}');
+  await writeFile(join(source, 'scripts', 'lifepilot-connect.mjs'), 'new connector');
+  await writeFile(join(source, 'scripts', 'new.mjs'), 'new product code');
+  await assert.rejects(upgrade(), /scripts\/lifepilot-connect\.mjs/);
+  assert.equal(await readFile(join(target, 'scripts', 'lifepilot-connect.mjs'), 'utf8'), 'my customization');
+  assert.equal(await readFile(join(target, 'package.json'), 'utf8'), before['package.json']);
+  await assert.rejects(stat(join(target, 'scripts', 'new.mjs')), { code: 'ENOENT' });
+  await writeFile(join(target, 'scripts', 'lifepilot-connect.mjs'), before['scripts/lifepilot-connect.mjs']);
+  // An interrupted earlier attempt has already installed one file.
+  await cp(join(source, 'scripts', 'new.mjs'), join(target, 'scripts', 'new.mjs'));
+  await Promise.all([upgrade(), upgrade()]);
+  await upgrade();
+  assert.equal(await readFile(join(target, 'scripts', 'lifepilot-connect.mjs'), 'utf8'), 'new connector');
+  assert.equal(await readFile(join(target, 'README.md'), 'utf8'), 'local guide');
+  assert.equal(await readFile(join(target, 'data', 'settings.json'), 'utf8'), 'private original');
+  assert.equal(JSON.parse(await readFile(join(target, 'package.json'), 'utf8')).version, '0.3.0');
 });
 
 test('renamed Skill installs alongside an existing runtime and preserves its workspace and local skill edits', async t => {

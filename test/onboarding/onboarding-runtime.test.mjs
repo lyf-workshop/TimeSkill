@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -176,6 +176,56 @@ test('a verified legacy runtime requests a restart without retrying or sending c
     assert.equal(requests, 1);
   } finally {
     if (listener?.listening) await new Promise(resolve => listener.close(resolve));
+    await clean(root, base);
+  }
+});
+
+test('existing workspaces keep their identity while three new MCP clients share the calendar with distinct credentials', async () => {
+  const base = await realpath(tmpdir());
+  const root = await mkdtemp(join(base, 'lifepilot-managed-test-'));
+  let worker;
+  try {
+    const { stateDir, settings } = await getOnboardingState({ root, port: 0 });
+    const original = { ...settings, clients: { codex: settings.clients.codex, openclaw: settings.clients.openclaw } };
+    const file = join(stateDir, 'settings.json');
+    await writeFile(file, JSON.stringify(original));
+    const [workspace, simultaneous] = await Promise.all([getOnboardingState({ root }), getOnboardingState({ root })]);
+    assert.deepEqual(workspace.settings, simultaneous.settings);
+    assert.equal(await readFile(file, 'utf8'), JSON.stringify(original));
+    assert.equal(new Set([settings.workbenchToken, ...Object.values(workspace.settings.clients)]).size, 6);
+    assert.equal(workspace.settings.clients.codex, original.clients.codex);
+    assert.equal(workspace.settings.clients.openclaw, original.clients.openclaw);
+    const fixturePath = join(root, 'fixture.mjs');
+    await writeFile(fixturePath, fixture);
+    worker = isolatedWorker(root, fixturePath, join(root, 'unused-count'), join(root, 'unused-writes'));
+    await ready(workspace, worker);
+    const { workspaceId } = await verifyOnboardingClient(workspace, 'codex', { identity: true });
+    const bridge = new URL('../../scripts/lifepilot-connected-mcp.mjs', import.meta.url);
+    const entry = 'import { startConnectedMcp } from ' + JSON.stringify(bridge.href)
+      + '; await startConnectedMcp(process.argv[1], {root:process.argv[2]});';
+    const event = { title: '跨客户端模辩', start: '2027-01-04T14:00', end: '2027-01-04T15:00', type: 'meeting' };
+    for (const client of ['claude', 'gemini', 'qoder']) {
+      const info = await verifyOnboardingClient(workspace, client, { identity: true });
+      assert.equal(info.workspaceId, workspaceId);
+      const rpc = (id, method, params) => JSON.stringify({ id, jsonrpc: '2.0', method, params });
+      const messages = [rpc(1, 'initialize', { protocolVersion: '2025-11-25' }), rpc(2, 'tools/list', {})];
+      if (client === 'claude') messages.push(rpc(3, 'tools/call', {
+        name: 'timeagent_create_event', arguments: { ...event, lifepilotRequestId: 'multi-agent-debate' },
+      }));
+      messages.push(rpc(4, 'tools/call', { name: 'timeagent_list_events',
+        arguments: { start: '2027-01-04', end: '2027-01-05', calendarScope: 'workspace' } }));
+      const child = spawnSync(process.execPath, ['--input-type=module', '--eval', entry, client, root], {
+        input: messages.join('\n') + '\n', encoding: 'utf8', windowsHide: true, timeout: 12000,
+      });
+      assert.equal(child.status, 0, child.stderr);
+      const answers = child.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line).result);
+      assert(answers[1].tools.some(tool => tool.name === 'open_workbench'));
+      const records = answers.at(-1).structuredContent.result.events;
+      assert.deepEqual(records.map(record => record.title), [event.title]);
+    }
+    await assert.rejects(verifyOnboardingClient(workspace, 'unknown'), /不支持/);
+  } finally {
+    await stop(worker);
     await clean(root, base);
   }
 });

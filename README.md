@@ -1,20 +1,20 @@
 # TimeSkill · 日程管理 Skill
 
-TimeSkill 是一项供 Codex 和 OpenClaw 调用的日程管理 Skill。你可以把组会改期通知交给自己的 Agent，它会按 Skill 的指引找到原日程、检查冲突并更新日历。打开配套的个人工作台，就能核对改期结果和接下来的安排。
+TimeSkill 是一项供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder CLI 调用的日程管理 Skill。你可以把组会改期通知交给自己的 Agent，它会按 Skill 的指引找到原日程、检查冲突并更新日历。打开配套的个人工作台，就能核对改期结果和接下来的安排。
 
 ## 安装日程管理 Skill
 
-可以直接把这句话发给自己的 Codex 或 OpenClaw。
+可以直接把这句话发给自己的 Agent。
 
 > 请从 https://github.com/lyf-workshop/TimeSkill/releases/latest 下载 `timeskill.zip`，按同一版本的 `SHA256SUMS.txt` 核对文件，解压后阅读 `timeskill/SKILL.md`，为当前 Agent 安装 TimeSkill 并打开我的个人工作台。
 
-需要 Node.js 22.16 或以上版本、npm 和对应 Agent 的 CLI。压缩包内附个人服务。解压并进入 `timeskill/` 后，Codex 使用 `node scripts/bootstrap.mjs --agent codex`，OpenClaw 使用 `node scripts/bootstrap.mjs --agent openclaw`。每位用户在自己的设备或服务器上保存日程，需要同步 iCloud 时再连接自己的账户。
+需要 Node.js 22.16 或以上版本、npm 和对应 Agent 的 CLI。压缩包内附个人服务。解压并进入 `timeskill/` 后，运行 `node scripts/bootstrap.mjs --agent <客户端标识>`。Codex、OpenClaw、Claude Code、Gemini CLI、Qoder CLI 的标识依次为 `codex`、`openclaw`、`claude`、`gemini`、`qoder`。每位用户在自己的设备或服务器上保存日程，需要同步 iCloud 时再连接自己的账户。
 
 [下载最新版 Skill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [查看版本与校验文件](https://github.com/lyf-workshop/TimeSkill/releases/latest)
 
 [安装个人工作台](docs/guides/installation.md) · [参赛演示分镜](docs/competition/recording.md) · [构建与部署](docs/engineering/deployment.md) · [项目目录](#项目目录)
 
-在自己的 Codex 或 OpenClaw 私聊中说 **「打开我的工作台」**，点开一次性链接就能看到 Agent 刚排好的日程。个人服务在本机时可直连，在服务器或容器上时可自动生成临时 HTTPS 入口。已有私人域名的用户可继续使用固定网址。[在电脑或手机上打开自己的工作台](docs/guides/hosted.md)
+在自己与 Agent 的私聊中说 **「打开我的工作台」**，点开一次性链接就能看到 Agent 刚排好的日程。个人服务在本机时可直连，在服务器或容器上时可自动生成临时 HTTPS 入口。已有私人域名的用户可继续使用固定网址。[在电脑或手机上打开自己的工作台](docs/guides/hosted.md)
 
 ## 启动工作台
 
@@ -48,7 +48,7 @@ npm start
 第一次可以把 `timeskill.zip` 交给自己的 Agent，说「安装这个 Skill，然后打开我的工作台」。包内附带个人服务。以后在同一个人 Agent 的私聊里说「打开我的工作台」即可，本机、服务器和容器部署共用这个入口。[按部署位置打开工作台](docs/guides/installation.md#workbench-location)
 
 - **只想把课表放进手机**可直接打开网站的「课表导入」页，选择 PDF，核对后下载手机日历文件（.ics），在自己的日历中导入。这个流程只需浏览器。[按设备导入](docs/guides/onboarding.md#导入课表和连接手机日历)
-- **首次连接自己的 Agent**请打开「安装 Skill → 快速开始」，将首次使用指令发给本机的 Codex 或 OpenClaw。网页编辑和 Agent 的工具调用共用同一本机 SQLite 工作区。此前保存在公开站浏览器中的日程，可导出 ICS 后在个人日历中导入。电脑需有 Node.js 22.16+ 和能执行本机命令的客户端。[安装与授权](docs/guides/installation.md)
+- **首次连接自己的 Agent**请打开「安装 Skill → 快速开始」，将首次使用指令发给已安装 CLI 的个人 Agent。网页编辑和 Agent 的工具调用共用同一本机 SQLite 工作区。此前保存在公开站浏览器中的日程，可导出 ICS 后在个人日历中导入。电脑需有 Node.js 22.16+ 和能执行本机命令的客户端。[安装与授权](docs/guides/installation.md)
 - **想结合已有安排**直接问「下周哪天有连续两小时可以复习？」。已有默认日历会自动复用。尚未接入时，Agent 会说明本机记录覆盖的范围。需要计入手机上的课程或活动时，再按引导授权。
 - 将课程表 PDF 导入校历，核对学期第一周、教室和节次。日历支持日、周、月视图、重复安排、ICS 交换、空档查询和冲突检测。任务可以按时长、优先级、进度和截止日期拆分与重排。
 - 个人工作台使用 SQLite 和独立访问令牌，网页与 Agent 读写同一工作区。启动个人模式、解锁以及为不同 Agent 设置权限的步骤见安装指南。已授权的本地日历工具可以直接修改本地工作区，第三方写入沿用审批机制。[接口与数据](docs/guides/tools.md)

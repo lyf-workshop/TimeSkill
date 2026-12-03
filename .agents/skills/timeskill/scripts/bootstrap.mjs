@@ -20,6 +20,7 @@ async function checkRuntime(path) {
       !(await entry(join(path, 'scripts', 'lifepilot-connect.mjs')))?.isFile()) {
     throw new Error('安装包缺少 TimeSkill 运行所需的文件，请重新下载完整的 Skill ZIP。');
   }
+  return pkg;
 }
 
 async function owned(path) {
@@ -47,11 +48,18 @@ async function installDependencies(cwd) {
 }
 
 export async function preparePersonalRuntime({ source, target, install = installDependencies }) {
-  await checkRuntime(source);
+  const incoming = await checkRuntime(source);
   const exists = await entry(target);
   if (exists && !await owned(target)) throw new Error('个人安装目录已存在，无法确认它的来源。请使用原有工作区。');
   if (exists) {
-    await checkRuntime(target);
+    const installed = await checkRuntime(target);
+    if (incoming.version === '0.3.0' && ['0.2.0', '0.2.1'].includes(installed.version)) {
+      const { upgradeRuntime } = await import('./upgrade-runtime.mjs');
+      await upgradeRuntime(source, target);
+    } else if (incoming.version === '0.3.0' && (!installed.version || /^0\.[012]\./.test(installed.version))) {
+      throw new Error('没有这份旧运行时的发布文件摘要，无法识别本机定制。请先备份原目录，停止原服务，把新版 resources/runtime 中的产品文件合并到 '
+        + target + '，保留 data 和本机配置，然后在该目录运行 npm ci 并重试安装。');
+    }
     if ((await entry(join(target, 'node_modules')))?.isDirectory()) return target;
   }
   const parent = dirname(target);
@@ -83,7 +91,7 @@ export async function preparePersonalRuntime({ source, target, install = install
 }
 
 export async function bootstrap({ agent, cli, skillDirectory = skill, target = join(homedir(), '.timeagent', 'personal') }) {
-  if (!['codex', 'openclaw'].includes(agent)) throw new Error('请选择 --agent codex 或 --agent openclaw。');
+  if (!['codex', 'openclaw', 'claude', 'gemini', 'qoder'].includes(agent)) throw new Error('--agent 可选 codex、openclaw、claude、gemini 或 qoder。');
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (major < 22 || (major === 22 && minor < 16)) throw new Error('需要 Node.js 22.16 或更高版本。');
   const source = join(skillDirectory, 'resources', 'runtime');
@@ -96,6 +104,7 @@ export async function bootstrap({ agent, cli, skillDirectory = skill, target = j
   await checkRuntime(source);
   const { agentCommand, readServer, matchesServer } = await import(pathToFileURL(join(source, 'scripts', 'lifepilot-agent-cli.mjs')).href);
   const command = await agentCommand(agent, cli);
+  command.cwd = process.cwd();
   const configured = await readServer(command, agent);
   const bridgeArgs = [join(target, 'scripts', 'lifepilot-connected-mcp.mjs'), '--client', agent];
   if (configured && !matchesServer(configured, agent, bridgeArgs)) {
@@ -112,7 +121,7 @@ export async function bootstrap({ agent, cli, skillDirectory = skill, target = j
   let connected;
   try {
     const { stdout } = await exec(process.execPath, [connect, '--agent', agent, '--json', ...(cli ? ['--cli', resolve(cli)] : [])],
-      { cwd: target, timeout: 150_000, windowsHide: true });
+      { cwd: command.cwd, timeout: 150_000, windowsHide: true });
     connected = JSON.parse(stdout.trim());
   } catch (error) {
     const detail = String(error.stderr || '').trim();

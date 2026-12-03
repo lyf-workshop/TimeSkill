@@ -5,7 +5,7 @@ description: 在浏览器打开与当前 Agent 共用的个人工作台或日历
 
 # TimeSkill 日程管理 Skill
 
-TimeSkill 是供 Codex、OpenClaw 等 Agent 调用的日程管理 Skill。用户用日常语言问自己的安排时直接使用此技能。个人工作台的浏览器日历和 Agent 共用同一份数据。Codex 的 MCP 服务名是 `lifepilot`，OpenClaw 使用 `lifepilot__<工具名>`。
+TimeSkill 是供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder 调用的日程管理 Skill。用户用日常语言问自己的安排时直接使用此技能。个人工作台的浏览器日历和 Agent 共用同一份数据。MCP 服务名为 `lifepilot`。工具在不同 Agent 中可能带有前缀，按当前会话实际发现的名称调用。
 
 ## 把普通日程写入 iCloud 的哪一本日历
 
@@ -26,7 +26,7 @@ TimeSkill 是供 Codex、OpenClaw 等 Agent 调用的日程管理 Skill。用户
 
 - 浏览器与服务明确在同一台电脑时传 `browserLocation:"same-device"`。从远程会话、消息应用、容器访问或位置不确定时用默认 `auto`。首次准备远程连接可能需要片刻。若返回 `status:"preparing"`，按 `retryAfterSeconds` 等待，继续用相同参数调用当前工具，直到返回链接、具体错误或约四分钟。收到链接后提供完整的 Markdown 可点击链接，保留井号后的登录片段和实际有效期。链接一经使用即失效，用户可按需再要一条。请把链接仅交给发起请求的本人，勿在群组、工单、记忆或其他应用中保存、转发或预先访问它。
 - 该工具始终使用当前凭据绑定的工作区。已有 HTTPS 地址时服务可复用它，服务器无域名时可按需创建临时入口。单纯安装或检查状态时使用 `list_tools`。如需对照身份，核对其 `workspaceId` 与打开工具返回值。
-- 首次接入后当前对话还没有加载 MCP 时，在已绑定的完整项目目录使用 `node scripts/lifepilot-connected-mcp.mjs --client codex --call open_workbench`。OpenClaw 替换为 `--client openclaw`，需要传参时加 `--stdin`。原有 MCP 连接明确返回权限不足时遵循该授权，让所有者判断是否为个人客户端启用 `open_workbench`。旧服务可在保留数据目录的前提下更新、重启，再通过原连接获取链接。
+- 首次接入后当前对话还没有加载 MCP 时，在已绑定的完整项目目录使用 `node scripts/lifepilot-connected-mcp.mjs --client codex --call open_workbench`。将 `--client` 的值替换为当前客户端标识，见下方「本地接入」，需要传参时加 `--stdin`。原有 MCP 连接明确返回权限不足时遵循该授权，让所有者判断是否为个人客户端启用 `open_workbench`。旧服务可在保留数据目录的前提下更新、重启，再通过原连接获取链接。
 - 如果临时服务或出站网络不可用，解释工具返回的具体原因。用户已有本机 SSH 或容器通道时，仍可按部署文档使用 `--open-workbench --workspace-id <实际编号>`。公开演示和浏览器本地工作台的数据分别独立。
 
 ## 什么时候需要连接日历
@@ -34,7 +34,7 @@ TimeSkill 是供 Codex、OpenClaw 等 Agent 调用的日程管理 Skill。用户
 用户指定工作台时直接用个人工作台工具。用户只说“把周三的组会记下来”，若当前连接提供 iCloud 偏好工具，先检查是否已经为组会指定目的地。有可用偏好则按那条偏好办理；原目标失效先让用户选择。没有指定目的地或相关偏好时，记入个人工作台并说明保存位置。用户只想把课程放进手机时，可提供核对过的 ICS 文件。
 
 1. 查网页里记了什么、按浏览器日历找可排时间，用 `timeagent_list_events`、`timeagent_get_timetable` 或 `timeagent_find_free_time`，传 `calendarScope:"workspace"`。直接说明“按你的浏览器日历”。空日历也可以算候选时段，例如只有 14:00–16:00 需要检查时，传该段起止与 120 分钟；只有收到预留请求才创建日程。用户问本人实际上有没有课、是否真的有空、或要结合手机安排时，使用 `calendarScope:"personal"` 并检查实际数据来源。
-2. 普通日程查询可静默复用已有连接。在可信项目运行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json`，OpenClaw 加 `--client openclaw`；从其他目录运行时从技能的 `references/local-install.json`（如存在）取 `projectRoot`。`connected` 已同步。若为 `local-only` 或 `not-connected`，按浏览器日历继续排程，无需开始授权。需要判断真实行程却无足够记录时，说明证据不足；不要把浏览器日历内的可排时段说成实际空闲。有多个来源等待选择或同步失败时，浏览器日历仍可使用。用户要核对手机安排或改选来源时，再进入 lifepilot-setup 并保留原请求。
+2. 普通日程查询可静默复用已有连接。在可信项目运行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json` 并加 `--client <当前客户端标识>`；从其他目录运行时从技能的 `references/local-install.json`（如存在）取 `projectRoot`。`connected` 已同步。若为 `local-only` 或 `not-connected`，按浏览器日历继续排程，无需开始授权。需要判断真实行程却无足够记录时，说明证据不足；不要把浏览器日历内的可排时段说成实际空闲。有多个来源等待选择或同步失败时，浏览器日历仍可使用。用户要核对手机安排或改选来源时，再进入 lifepilot-setup 并保留原请求。
 3. 如果当前会话只有已接入的 MCP，按 `list_tools` 返回的工具及说明同步默认日历。没有可用的个人连接时按下方接入流程处理。模拟页面仅用于体验。整套引导中，令牌或账户密码由本机工具管理。
 
 ## 执行
@@ -48,7 +48,7 @@ TimeSkill 是供 Codex、OpenClaw 等 Agent 调用的日程管理 Skill。用户
 
 ## 记住个人排程规则
 
-用户要固定留空时段或设置连续专注时长时，先用 `timeagent_list_planning_rules` 读取已有规则，识别新增、修改或停用的对象。规则按工作区保存，Codex、OpenClaw 和工作台共用。一次性请求只影响本次安排。
+用户要固定留空时段或设置连续专注时长时，先用 `timeagent_list_planning_rules` 读取已有规则，识别新增、修改或停用的对象。规则按工作区保存，已接入的 Agent 和网页工作台共用。一次性请求只影响本次安排。
 
 - **必须留空。** “每周三晚上固定排练”需要每周重复的起止时间。若已知课程或排练安排能唯一确定时间，可沿用并说明依据；否则只询问“排练通常从几点到几点？”。如果用户答“18 点到 21 点”，调用 `timeagent_save_planning_rule`，参数为 `{"name":"周三晚排练","kind":"weekly_block","weekdays":[3],"startTime":"18:00","endTime":"21:00"}`。星期一为 1，星期日为 7，时间按北京时间。保存成功后，下次任务排程和空档查询会自动避开这段时间。
 - **尽量满足。** “写代码尽量留连续 90 分钟”可以直接保存为 `{"name":"代码专注","kind":"focus_preference","keywords":["代码","编程"],"minutes":90}`。同一句中的另一条规则需要澄清时，先办好这条。关键词匹配任务或未完成子任务的名称。排程后读取 `ruleNotes`，按结果说明是否排到完整时段、何时拆分，以及截止前仍缺多少时间。
@@ -58,7 +58,7 @@ TimeSkill 是供 Codex、OpenClaw 等 Agent 调用的日程管理 Skill。用户
 
 用户已选「全部 iCloud 日历」时，直接以 `calendarScope:"personal"` 查询，并核对 `coverage` 的时间范围。连接状态中的 `calendarsSynced` 表示本次同步的日历数。汇总查询不需要再询问默认日历；用户要求发布到 Apple 时才核对具体的可写目标。
 
-Codex 和 OpenClaw 都应先判断用户希望届时**出席**、**完成**、**收到通知**，还是**约束今后的排程**。一次请求可包含多个意图，分别核对每项的执行结果。
+先判断用户希望届时**出席**、**完成**、**收到通知**，还是**约束今后的排程**。一次请求可包含多个意图，分别核对每项的执行结果。
 
 | 用户的说法 | 放在哪里、怎样核对 |
 | --- | --- |
@@ -85,6 +85,8 @@ Codex 和 OpenClaw 都应先判断用户希望届时**出席**、**完成**、**
 
 用户第一次说“打开我的工作台”即可完成接入。先用当前已连接的 MCP，或读安装收据 `references/local-install.json` 查找原服务。已有连接提示权限不足、停用或无法联系时，在原连接中核对授权或修复。保留其个人数据和工作区身份。
 
-- **首次使用下载的 Skill ZIP**。当前 Agent 从未接入，且技能内有 `resources/runtime/package.json` 时，在本技能目录运行 `node scripts/bootstrap.mjs --agent codex`，OpenClaw 用 `--agent openclaw`。安装器将包内个人服务保存到当前系统用户的 `~/.timeagent/personal`，自动安装依赖并接通对应客户端。它需要 Node.js 22.16+、npm 和当前 Agent 的 CLI，便携客户端可用 `--cli <已有 CLI 绝对路径>`。首次安装等待命令完成。
-- **当前会话尚未刷新工具**。使用上一步成功返回的 `projectRoot` 或已验证的安装收据，在对应项目目录运行 `node scripts/lifepilot-connected-mcp.mjs --client codex --call open_workbench`；OpenClaw 使用 `--client openclaw`。想打开日历、或已知用户浏览器与服务同机时加 `--stdin` 传对应参数。把实际得到的登录链接交给本人。其他原请求也可通过此入口执行相应工具。
-- **使用完整源码项目**。从已有项目按 lifepilot-setup 引导注册 MCP。自行设置的便携连接使用 `LIFEPILOT_URL`、`LIFEPILOT_SKILL_TOKEN` 和 `node scripts/lifepilot.mjs list_tools`。工具参数通过 `--stdin`，写入另带唯一 `--request-id`。Qoder 的兼容性以安装页实测状态为准。
+按实际调用者选择客户端标识。Codex 用 `codex`，OpenClaw 用 `openclaw`，Claude Code 用 `claude`，Gemini CLI 用 `gemini`，Qoder CLI 用 `qoder`。注册后在同一台主机、同一份个人服务上继续原请求。
+
+- **首次使用下载的 Skill ZIP**。当前 Agent 从未接入，且技能内有 `resources/runtime/package.json` 时，在本技能目录运行 `node scripts/bootstrap.mjs --agent <客户端标识>`。安装器将包内个人服务保存到当前系统用户的 `~/.timeagent/personal`，自动安装依赖并接通对应客户端。它需要 Node.js 22.16+、npm 和当前 Agent 的 CLI，便携客户端可用 `--cli <已有 CLI 绝对路径>`。首次安装等待命令完成。
+- **当前会话尚未刷新工具**。使用上一步成功返回的 `projectRoot` 或已验证的安装收据，在对应项目目录运行 `node scripts/lifepilot-connected-mcp.mjs --client codex --call open_workbench`，将 `codex` 换成当前客户端标识。想打开日历、或已知用户浏览器与服务同机时加 `--stdin` 传对应参数。把实际得到的登录链接交给本人。其他原请求也可通过此入口执行相应工具。
+- **使用完整源码项目**。从已有项目按 lifepilot-setup 引导注册 MCP。自行设置的便携连接使用 `LIFEPILOT_URL`、`LIFEPILOT_SKILL_TOKEN` 和 `node scripts/lifepilot.mjs list_tools`。工具参数通过 `--stdin`，写入另带唯一 `--request-id`。其他支持 stdio MCP 的客户端可参见完整项目的 `docs/guides/installation.md`，由部署者分配专用的客户端身份与工具权限。

@@ -53,8 +53,9 @@ test('adopting a different default is explicit and persists only after a verifie
 });
 
 test('status and selection synchronize with the correct host token and reject a response for another client', async () => {
-  const service = async () => ({ url: 'http://127.0.0.1:50000', settings: { clients: { codex: 'test-codex', openclaw: 'test-openclaw' } } });
-  for (const client of ['codex', 'openclaw']) {
+  const clients = ['codex', 'openclaw', 'claude', 'gemini', 'qoder'];
+  const service = async () => ({ url: 'http://127.0.0.1:50000', settings: { clients: Object.fromEntries(clients.map(id => [id, 'test-' + id])) } });
+  for (const client of clients) {
     const fetch = async (url, options) => {
       assert.equal(url.pathname, '/api/skill/v1');
       assert.equal(options.headers.Authorization, 'Bearer test-' + client);
@@ -65,7 +66,7 @@ test('status and selection synchronize with the correct host token and reject a 
       sync: (provider, selection, id) => syncSelectedCalendar(provider, selection, id, { service, fetch }) });
     assert.equal(result.status, 'connected');
   }
-  await assert.rejects(syncSelectedCalendar('icloud', 'personal', 'other-client', { service: refuse }), /Codex 或 OpenClaw/);
+  await assert.rejects(syncSelectedCalendar('icloud', 'personal', 'other-client', { service: refuse }), /不支持的日历客户端/);
   await assert.rejects(syncSelectedCalendar('icloud', 'personal', 'openclaw', { service,
     fetch: async () => Response.json({ clientId: 'codex', result: { provider: 'icloud-calendar', calendarId: 'personal', eventsSynced: 0 } }) }), /同步结果/);
 });

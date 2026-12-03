@@ -30,7 +30,7 @@ export function workspaceChoices({ personalSite, personal, browserOnly, canCopyS
     ${personalSite ? `<section><h3>${ico('home',18)}当前个人服务</h3><p>进入此服务，与已授权的 Agent 共用日程和任务。</p>
       <div class="workspace-choice-actions"><a class="btn small" href="${esc(sharedHome)}">打开个人工作台 ${ico('right',13)}</a>${canCopyShared ? action('copy','复制个人工作台链接','copy','small',`data-text="${esc(sharedBookmark)}"`) : ''}</div></section>` : ''}
     <section><h3>${ico('terminal',18)}部署在自己的电脑</h3>
-      <p>在与自己 Codex 或 OpenClaw 的对话中说“打开我的工作台”。在这台电脑上点开链接，就能看到 Agent 刚才安排的日程。</p>
+      <p>在与自己 Agent 的对话中说“打开我的工作台”。在这台电脑上点开链接，就能看到 Agent 刚才安排的日程。</p>
       <div class="workspace-choice-actions">${action('copy','复制打开指令','copy','small',`data-text="${esc(prompt)}"`)}
         <a class="text-link" href="#install">本机安装指南 ${ico('right',12)}</a></div></section>
     <section><h3>${ico('layers',18)}部署在服务器</h3>
