@@ -1,7 +1,7 @@
 import '../subpage-theme.mjs';
 const byId = (id) => document.getElementById(id);
 const root = new URL('../source.git/', location.href);
-byId('clone').value = 'git clone ' + root.href + ' timeagent';
+byId('clone').value = 'git clone ' + root.href + ' TimeSkill';
 byId('clone').addEventListener('click', (e) => e.target.select());
 try {
   const response = await fetch('./tree.json');

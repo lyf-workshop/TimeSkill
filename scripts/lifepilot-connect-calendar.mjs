@@ -142,7 +142,7 @@ async function chooseIcloudAccount(input, output, { hasSavedAccount, loadSavedAc
     }
     if (!validEmail(email)) output.write('请填写 Apple 账户已登记的邮箱，例如 name@example.com。\n');
   }
-  output.write(`生成 App 专用密码请在 ${appleAccountPage} 登录后选择「登录和安全 → App 专用密码」，名称可填 TimeAgent。\n`);
+  output.write(`生成 App 专用密码请在 ${appleAccountPage} 登录后选择「登录和安全 → App 专用密码」，名称可填 TimeSkill。\n`);
   let offeredPage = true;
   for (;;) {
     const label = offeredPage ? 'App 专用密码（需要生成时按回车打开 Apple 账户页）' : '粘贴生成的 App 专用密码';
@@ -225,7 +225,7 @@ export async function openGoogleCalendar({ reconnect = false, client = 'codex', 
   const script = fileURLToPath(new URL('./lifepilot-connect.mjs', import.meta.url));
   const args = ['--calendar', 'google', ...(client === 'openclaw' ? ['--client', client] : [])];
   const command = 'npm run connect -- ' + args.join(' ');
-  if (platform === 'win32' && launch({ title: 'TimeAgent - 连接 Google 日历', script, args })) {
+  if (platform === 'win32' && launch({ title: 'TimeSkill - 连接 Google 日历', script, args })) {
     return { status: 'awaiting-authorization', message: '已打开本机 Google 日历接入窗口。请在窗口中输入该日历的 OAuth 凭据。' };
   }
   return { status: 'needs-terminal', command, message: '请在本机终端运行 ' + command + ' 连接 Google 日历。' };
@@ -252,7 +252,7 @@ export async function openIcloudCalendar({ reconnect = false, statusOnly = false
   if (browser) return browser;
   const script = fileURLToPath(new URL('./lifepilot-connect.mjs', import.meta.url));
   const args = ['--calendar', 'icloud', ...(client === 'openclaw' ? ['--client', client] : [])];
-  if (platform === 'win32' && launch({ title: 'TimeAgent - 连接 Apple 日历', script, args })) {
+  if (platform === 'win32' && launch({ title: 'TimeSkill - 连接 Apple 日历', script, args })) {
     return { status: 'awaiting-authorization', message: '已打开本机 Apple 日历授权窗口。按窗口提示选择日历，首次连接可在窗口中打开 Apple 账户页生成 App 专用密码。' };
   }
   const command = 'npm run connect -- ' + args.join(' ');

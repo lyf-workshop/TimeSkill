@@ -1,6 +1,6 @@
-# 从浏览器访问自己的 TimeAgent
+# 从浏览器打开 TimeSkill 的个人工作台
 
-在与自己 Codex 或 OpenClaw 的私聊中说 **「打开我的工作台」**，点开它返回的链接。说「打开我的日历」可以直达课表。工作台读取当前 Agent 已连接的工作区，服务器用户和本机用户都能使用同一句话。首次接入可把完整安装包交给 Agent，说「帮我接入 TimeAgent，然后打开我的工作台」。
+在与自己 Codex 或 OpenClaw 的私聊中说 **「打开我的工作台」**，点开它返回的链接。说「打开我的日历」可以直达课表。工作台读取当前 Agent 已连接的工作区，服务器用户和本机用户都能使用同一句话。首次接入可把完整安装包交给 Agent，说「帮我接入 TimeSkill，然后打开我的工作台」。
 
 ## 电脑或手机直接点开
 
@@ -13,9 +13,9 @@
 
 如果只想在当前浏览器记事，可以打开[浏览器工作台](https://timeagent-5d32wd2jis1.qoder.zone/?workspace=browser#home)，其中的日程保存在这台设备的浏览器。
 
-## 我把 Agent 和 TimeAgent 装在自己的电脑
+## Agent 和 TimeSkill 在同一台电脑上
 
-解压完整安装包，在这个目录运行 `npm ci`。对 Codex 或 OpenClaw 说「帮我接入这里的 TimeAgent，然后打开我的工作台」。已接入时只需说「打开我的工作台」。也可以在这台电脑的项目目录运行：
+解压完整安装包，在这个目录运行 `npm ci`。对 Codex 或 OpenClaw 说「帮我接入这里的 TimeSkill，然后打开我的工作台」。已接入时只需说「打开我的工作台」。也可以在这台电脑的项目目录运行：
 
 ```sh
 npm run connect -- --open-workbench
@@ -25,7 +25,7 @@ npm run connect -- --open-workbench
 
 ## 可选：为自己的服务器保留固定网址
 
-准备一个指向自己服务器的域名。以下命令中的 `time.example.edu` 替换为该域名。在服务器安装 Node.js 22.16 或以上版本和 Caddy。使用 Caddy 自动签发公网证书时，请确保域名解析正确，并让服务器的 80、443 端口可从公网访问。TimeAgent 的 Node 服务使用服务器本机的回环端口。[Caddy 安装](https://caddyserver.com/docs/install) · [HTTPS 部署条件](https://caddyserver.com/docs/quick-starts/https)
+准备一个指向自己服务器的域名。以下命令中的 `time.example.edu` 替换为该域名。在服务器安装 Node.js 22.16 或以上版本和 Caddy。使用 Caddy 自动签发公网证书时，请确保域名解析正确，并让服务器的 80、443 端口可从公网访问。TimeSkill 的 Node 服务使用服务器本机的回环端口。[Caddy 安装](https://caddyserver.com/docs/install) · [HTTPS 部署条件](https://caddyserver.com/docs/quick-starts/https)
 
 1. 登录服务器，进入**这位用户保存工作区的完整项目目录**。已有日程时沿用原目录及其中的 `data/onboarding/`。首次安装先解压完整包，再运行 `npm ci`。
 2. 在该目录启动域名访问。保持前台进程运行，或让现有 Caddy 系统服务管理配置。

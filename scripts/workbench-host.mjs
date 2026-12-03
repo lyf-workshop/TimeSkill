@@ -68,7 +68,7 @@ export async function configureHosting(value, {root = project, env = process.env
   await setWorkbenchOrigin(state.stateDir,origin);
   try { await ensureOnboardingService({root}); }
   catch (error) {
-    throw new Error(error.message+' 若已有后台运行旧版程序，请重启该项目的 TimeAgent 服务后再试；原数据库仍在 data/onboarding。');
+    throw new Error(error.message+' 若已有后台运行旧版程序，请重启该项目的 TimeSkill 服务后再试；原数据库仍在 data/onboarding。');
   }
   const info = await verifyOnboardingClient(state,'codex',{identity:true});
   const bookmark = origin && new URL('/#home',origin).href;

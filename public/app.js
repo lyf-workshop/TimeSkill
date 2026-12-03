@@ -44,7 +44,7 @@ function icon(name) {
 }
 
 const navigation = [
-  ['工作区', [['overview', '今日概览', 'grid'], ['chat', 'AI 助理', 'chat'], ['intake', '资料导入', 'upload'], ['calendar', '智能日历', 'calendar'], ['schedule', '我的课表', 'school'], ['tasks', '任务中心', 'tasks'], ['goals', '长期目标', 'target'], ['sandbox', '规划沙盘', 'flask']]],
+  ['工作区', [['overview', '今日概览', 'grid'], ['chat', '日程对话', 'chat'], ['intake', '资料导入', 'upload'], ['calendar', '智能日历', 'calendar'], ['schedule', '我的课表', 'school'], ['tasks', '任务中心', 'tasks'], ['goals', '长期目标', 'target'], ['sandbox', '规划沙盘', 'flask']]],
   ['助理设置', [['memory', '长期记忆', 'brain'], ['learning', '进化中心', 'chart'], ['skills', 'Skill 中心', 'note'], ['integrations', '应用连接', 'plug'], ['activity', '执行与授权', 'shield']]],
 ];
 const routeLabels = Object.fromEntries([...navigation.flatMap(([, links]) => links.map(([key, label]) => [key, label])), ['settings', '个人设置'], ['notices', '通知中心']]);
@@ -309,18 +309,18 @@ function overview() {
   const noticePreview = newest(data.notices).slice(0, 3);
   const summary = todaysEntries.length
     ? `今天有 ${fixedCount} 项固定日程，${focusMinutes ? `已安排 ${minutes(focusMinutes)}的专注时间` : '暂无专注安排'}。`
-    : openTasks.length ? `还有 ${openTasks.length} 项待办。你可以让LifePilot检查本周计划和截止日期。` : '和LifePilot说说你的目标，或添加一项任务来开始规划。';
-  return `${pageHeader('今日概览', '查看安排、跟进重点任务，并处理LifePilot发来的消息。', `${button('重新规划', 'rebuild', { iconName: 'rotate', disabled: submitting })}${button('新建任务', 'new-task', { iconName: 'plus', kind: 'primary' })}`)}
+    : openTasks.length ? `还有 ${openTasks.length} 项待办。可在对话中检查本周计划和截止日期。` : '可以输入目标或添加任务，开始规划日程。';
+  return `${pageHeader('今日概览', '查看日程、重点任务与提醒。', `${button('重新规划', 'rebuild', { iconName: 'rotate', disabled: submitting })}${button('新建任务', 'new-task', { iconName: 'plus', kind: 'primary' })}`)}
     <div class="dashboard-grid">
       <div class="dashboard-primary">
         <section class="hero" aria-labelledby="hero-heading"><div class="hero-content"><span class="hero-kicker">${icon('sparkle')} ${esc(longDate(now))}</span><h2 id="hero-heading">${esc(greeting)}${name ? `，${esc(name)}` : ''}</h2><p>${esc(summary)}</p><a class="button" href="#calendar">${icon('calendar')}查看智能日历</a></div><div class="hero-visual has-art" aria-hidden="true"><img src="/orbit.webp" alt="" width="720" height="480"></div></section>
-        <form class="card quick-compose" data-form="chat"><div class="composer-symbol">${icon('sparkle')}</div><label class="sr-only" for="quick-message">告诉LifePilot你想做什么</label><input id="quick-message" name="message" value="${esc(draft)}" placeholder="让LifePilot安排时间、整理任务…" autocomplete="off" required maxlength="4000"${pendingChat ? ' disabled' : ''}><button class="button primary send-button" aria-label="发送消息" type="submit"${pendingChat ? ' disabled' : ''}>${icon('send')}</button></form>
+        <form class="card quick-compose" data-form="chat"><div class="composer-symbol">${icon('sparkle')}</div><label class="sr-only" for="quick-message">输入日程或任务指令</label><input id="quick-message" name="message" value="${esc(draft)}" placeholder="安排时间、整理任务…" autocomplete="off" required maxlength="4000"${pendingChat ? ' disabled' : ''}><button class="button primary send-button" aria-label="发送消息" type="submit"${pendingChat ? ' disabled' : ''}>${icon('send')}</button></form>
         <div class="metric-grid" aria-label="今日数据">${metric('固定日程', `${fixedCount} 项`, 'calendar', 'blue')}${metric('专注安排', minutes(focusMinutes), 'bolt')}${metric('未完成任务', `${openTasks.length} 项`, 'tasks', 'green')}</div>
         <section class="card">${cardHeader('今日日程', 'calendar', link('打开日历', 'calendar'))}${timelineRows(todaysEntries.slice(0, 5))}</section>
         <section class="card">${cardHeader('优先任务', 'tasks', link('查看全部', 'tasks'))}${taskRows(priorityTasks, true)}</section>
       </div>
       <aside class="dashboard-aside" aria-label="助理动态">
-        <section class="card agent-status"><div class="status-intro">${toneIcon('sparkle')}<div><h2>LifePilot助理</h2><p>${data.model?.configured ? esc(data.model.name || '已配置大模型') : '本地规划模式'}</p></div><span class="status-chip">${chip(pendingChat ? '执行中' : '可用', pendingChat ? 'orange' : 'green')}</span></div><hr class="fine-divider"><div class="progress-line"><span>已排入计划的任务</span><strong>${esc(counts.scheduledTasks ?? 0)} / ${esc(counts.totalTasks ?? 0)}</strong></div>${progress(counts.scheduledTasks, counts.totalTasks, '已排入计划的任务')}</section>
+        <section class="card agent-status"><div class="status-intro">${toneIcon('sparkle')}<div><h2>排程状态</h2><p>${data.model?.configured ? esc(data.model.name || '已配置大模型') : '本地规划模式'}</p></div><span class="status-chip">${chip(pendingChat ? '执行中' : '可用', pendingChat ? 'orange' : 'green')}</span></div><hr class="fine-divider"><div class="progress-line"><span>已排入计划的任务</span><strong>${esc(counts.scheduledTasks ?? 0)} / ${esc(counts.totalTasks ?? 0)}</strong></div>${progress(counts.scheduledTasks, counts.totalTasks, '已排入计划的任务')}</section>
         <section class="card">${cardHeader('主动提醒', 'bell', link('全部通知', 'notices'))}${noticePreview.length ? noticeRows(noticePreview, true) : '<p class="aside-empty">简报和日程风险会显示在这里。</p>'}</section>
         <section class="card">${cardHeader('待确认操作', 'shield', link('查看记录', 'activity'))}${approvals.length ? approvalRows(approvals.slice(0, 2), true) : '<p class="aside-empty">当前没有待确认操作。</p>'}</section>
         ${data.activity?.length ? `<section class="card">${cardHeader('最近执行', 'history', link('查看全部', 'activity'))}${activityRows(newest(data.activity).slice(0, 2), true)}</section>` : ''}
@@ -333,7 +333,7 @@ const prompts = ['梳理今天的日程和任务', '重新规划本周的任务'
 function renderMessage(message) {
   const isUser = message.role === 'user';
   const content = isUser ? esc(message.content) : esc(message.content).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/(^|\n)#{1,3} (.+)/g, '$1<strong>$2</strong>');
-  return `<li class="message${isUser ? ' user' : ''}"><span class="avatar">${isUser ? esc((data.profile?.name ?? '我').slice(0, 1)) : icon('sparkle')}</span><div class="message-body"><span class="sr-only">${isUser ? '你' : 'LifePilot'}</span><div class="message-content">${content}</div>${message.createdAt ? `<time datetime="${esc(message.createdAt)}">${esc(stamp(message.createdAt))}</time>` : ''}</div></li>`;
+  return `<li class="message${isUser ? ' user' : ''}"><span class="avatar">${isUser ? esc((data.profile?.name ?? '我').slice(0, 1)) : icon('sparkle')}</span><div class="message-body"><span class="sr-only">${isUser ? '你' : '日程回复'}</span><div class="message-content">${content}</div>${message.createdAt ? `<time datetime="${esc(message.createdAt)}">${esc(stamp(message.createdAt))}</time>` : ''}</div></li>`;
 }
 
 function chat() {
@@ -346,10 +346,10 @@ function chat() {
     }
   }
   const runningMode = data.model?.configured ? `${data.model.name || '大模型'} · 自主工具调用` : '本地规划模式 · 日程与任务';
-  return `${pageHeader('AI 助理', '通过对话让 LifePilot 处理你的事项，查看执行结果。', link('导入 PDF、图片或通知', 'intake', 'button'))}
-    <div class="split-view"><section class="card conversation">${cardHeader('与LifePilot对话', 'chat', chip(runningMode, 'neutral'))}
-    ${messages.length ? `<ol class="conversation-log" aria-label="对话消息" aria-live="polite">${messages.map(renderMessage).join('')}</ol>` : `<div class="conversation-empty"><div class="brand-symbol">${icon('orbit')}</div><h2>今天想做什么？</h2><p>试着让LifePilot整理日程、规划任务，或记录你的偏好。</p></div>`}
-    ${chatError ? `<p class="form-error chat-error" role="alert">${esc(chatError)}</p>` : ''}<form class="conversation-form" data-form="chat"><label class="sr-only" for="chat-message">给LifePilot发送消息</label><textarea id="chat-message" name="message" rows="1" placeholder="输入你的需求，Enter 发送…" maxlength="4000" required${pendingChat ? ' disabled' : ''}>${esc(draft)}</textarea><button class="button primary send-button" aria-label="发送消息" type="submit"${pendingChat ? ' disabled' : ''}>${icon('send')}</button></form></section>
+  return `${pageHeader('日程对话', '输入日程或任务指令，查看执行结果。', link('导入 PDF、图片或通知', 'intake', 'button'))}
+    <div class="split-view"><section class="card conversation">${cardHeader('日程对话', 'chat', chip(runningMode, 'neutral'))}
+    ${messages.length ? `<ol class="conversation-log" aria-label="对话消息" aria-live="polite">${messages.map(renderMessage).join('')}</ol>` : `<div class="conversation-empty"><div class="brand-symbol">${icon('orbit')}</div><h2>今天想做什么？</h2><p>试着输入一条日程、规划任务，或记下你的偏好。</p></div>`}
+    ${chatError ? `<p class="form-error chat-error" role="alert">${esc(chatError)}</p>` : ''}<form class="conversation-form" data-form="chat"><label class="sr-only" for="chat-message">发送日程指令</label><textarea id="chat-message" name="message" rows="1" placeholder="输入你的需求，Enter 发送…" maxlength="4000" required${pendingChat ? ' disabled' : ''}>${esc(draft)}</textarea><button class="button primary send-button" aria-label="发送消息" type="submit"${pendingChat ? ' disabled' : ''}>${icon('send')}</button></form></section>
     <aside class="view-stack"><section class="card">${cardHeader('从这里开始', 'sparkle')}<div class="suggestions">${prompts.map(prompt => button(prompt, 'prompt', { iconName: 'chat', value: prompt, disabled: Boolean(pendingChat) })).join('')}</div></section><section class="card">${cardHeader('最近执行', 'history', link('完整记录', 'activity'))}${activityRows(newest(data.activity).slice(0, 4), true)}</section></aside></div>`;
 }
 
@@ -729,14 +729,14 @@ function renderSimulation(result) {
 }
 
 function memory() {
-  const exportLink = '<a class="button" href="/api/memories/export" download="lifepilot-memories.json">' + icon('note') + '导出 JSON</a>';
+  const exportLink = '<a class="button" href="/api/memories/export" download="timeskill-memories.json">' + icon('note') + '导出 JSON</a>';
   const cards = newest(data.memories).map(item => `<article class="card data-card"><div class="data-card-header">${toneIcon('brain')}<h2>${esc(memoryLabels[item.category] ?? item.category)}</h2>${iconButton('编辑记忆', 'edit', 'edit-memory', item.id)}${iconButton('删除记忆', 'trash', 'remove-memory', item.id)}</div><p>${esc(item.text)}</p><div class="record-footer">${chip(item.source === 'inferred' ? '助理推断' : '用户提供', item.source === 'inferred' ? '' : 'neutral')}<p class="list-meta">${item.updatedAt ? '修改于 ' : ''}${esc(stamp(item.updatedAt ?? item.createdAt))}</p></div></article>`);
-  return `${pageHeader('长期记忆', '查看和维护 LifePilot 记住的偏好、习惯与个人背景。', `${exportLink}${button('添加记忆', 'new-memory', { kind: 'primary', iconName: 'plus' })}`)}${cards.length ? `<div class="card-grid">${cards.join('')}</div>` : `<section class="card">${empty('暂时没有记忆。你可以手动添加，或在对话中说「记住：……」。', 'brain', true)}</section>`}`;
+  return `${pageHeader('长期记忆', '查看和维护已保存的偏好、习惯与个人背景。', `${exportLink}${button('添加记忆', 'new-memory', { kind: 'primary', iconName: 'plus' })}`)}${cards.length ? `<div class="card-grid">${cards.join('')}</div>` : `<section class="card">${empty('暂时没有记忆。你可以手动添加，或在对话中说「记住：……」。', 'brain', true)}</section>`}`;
 }
 
 function learning() {
   const strategies = data.learningStrategies ?? [];
-  return `${pageHeader('进化中心', '记录任务实际用时，比较估时策略在留出样本上的表现。')}<div class="view-stack">${strategies.length ? `<div class="card-grid">${strategies.map(strategyCard).join('')}</div>` : `<section class="card">${empty('完成任务并填写实际用时后，LifePilot 会建立候选估时策略。', 'chart', true)}</section>`}
+  return `${pageHeader('进化中心', '记录任务实际用时，比较估时策略在留出样本上的表现。')}<div class="view-stack">${strategies.length ? `<div class="card-grid">${strategies.map(strategyCard).join('')}</div>` : `<section class="card">${empty('完成任务并填写实际用时后，工作台会根据记录估算所需时间。', 'chart', true)}</section>`}
     <section class="card">${cardHeader('策略调整记录', 'history')}${data.learning?.length ? `<ul class="list-body">${newest(data.learning).map(item => `<li class="list-row activity-row">${toneIcon('chart', 'green')}<div class="list-content"><h3>${esc(item.title)}</h3><p class="long">${esc(item.detail)}</p><p>${esc(stamp(item.createdAt))}</p></div></li>`).join('')}</ul>` : empty('记录任务实际用时后，调整记录会显示在这里。', 'chart', true)}</section></div>`;
 }
 
@@ -756,7 +756,7 @@ function strategyCard(strategy) {
 }
 
 function skills() {
-  const header = pageHeader('Skill 中心', '把 LifePilot 的独立技能安装到支持 Agent Skills 的宿主。');
+  const header = pageHeader('Skill 中心', '为支持 Agent Skills 的客户端安装日程管理技能。');
   if (!skillCatalog) return `${header}<section class="card">${empty('正在读取 Skill 目录。', 'note')}</section>`;
   if (skillCatalog.error) return `${header}<section class="card skill-install"><p role="alert">${esc(skillCatalog.error)}</p>${button('重新读取', 'retry-skills')}</section>`;
   const cards = skillCatalog.items.map(skill => {
@@ -766,7 +766,7 @@ function skills() {
     return `<article class="card data-card"><div class="data-card-header">${toneIcon('note')}<h2>${esc(skill.name || skill.id)}</h2>${canToggle ? chip(skill.enabled ? '已启用' : '已停用', skill.enabled ? 'green' : 'neutral') : ''}</div><p>${esc(skill.description)}</p>
       ${skill.tools?.length ? `<details class="skill-details"><summary>调用工具 · ${skill.tools.length} 项</summary><ul>${skill.tools.map(tool => `<li><code>${esc(tool)}</code></li>`).join('')}</ul></details>` : ''}${controls}</article>`;
   });
-  return `${header}<div class="view-stack"><section class="card skill-install">${cardHeader('安装与授权', 'plug')}<p>下载需要的 Skill，将整个技能目录放入宿主的 Skills 目录。为调用方设置该 Agent 的 <code>LIFEPILOT_SKILL_TOKEN</code>，并在 LifePilot 服务端限定其工具权限。</p></section>${cards.length ? `<div class="card-grid">${cards.join('')}</div>` : `<section class="card">${empty('服务尚未提供可下载的 Skill。')}</section>`}</div>`;
+  return `${header}<div class="view-stack"><section class="card skill-install">${cardHeader('安装与授权', 'plug')}<p>下载需要的 Skill，将整个技能目录放入客户端的 Skills 目录。为调用方设置该 Agent 的 <code>LIFEPILOT_SKILL_TOKEN</code>，并在个人服务中限定其工具权限。</p></section>${cards.length ? `<div class="card-grid">${cards.join('')}</div>` : `<section class="card">${empty('服务尚未提供可下载的 Skill。')}</section>`}</div>`;
 }
 
 async function loadSkillCatalog() {
@@ -998,7 +998,7 @@ function render({ focus = false, scrollConversation = false } = {}) {
   const unread = unreadNotices().length;
   app.setAttribute('aria-busy', 'false');
   app.innerHTML = `<button type="button" class="drawer-scrim${drawerOpen ? ' visible' : ''}" data-action="close-menu" aria-label="关闭导航"></button>
-    <aside class="sidebar${drawerOpen ? ' drawer-open' : ''}" id="app-sidebar"><a class="brand" href="#overview" aria-label="LifePilot工作台"><span class="brand-symbol">${icon('orbit')}</span><span class="brand-copy"><strong>LifePilot</strong><small>私人 AI 助理</small></span></a><nav class="navigation" aria-label="主导航">${navigation.map(([label, links]) => `<div class="nav-group"><p class="nav-label">${label}</p>${links.map(([key, text, symbol]) => `<a class="nav-item" href="#${key}" aria-label="${text}" title="${text}"${route === key ? ' aria-current="page"' : ''}>${icon(symbol)}<span class="nav-text">${text}</span>${key === 'activity' && approvalCount ? `<span class="nav-count chip orange">${approvalCount}</span>` : ''}</a>`).join('')}</div>`).join('')}</nav><div class="sidebar-footer"><a class="profile-link" href="#settings" aria-label="个人设置" title="个人设置"${route === 'settings' ? ' aria-current="page"' : ''}><span class="avatar">${esc(name.slice(0, 1))}</span><span class="profile-copy"><span class="profile-name">${esc(name)}</span><span class="profile-label">个人设置</span></span>${icon('settings')}</a></div></aside>
+    <aside class="sidebar${drawerOpen ? ' drawer-open' : ''}" id="app-sidebar"><a class="brand" href="#overview" aria-label="TimeSkill 工作台"><span class="brand-symbol">${icon('orbit')}</span><span class="brand-copy"><strong>TimeSkill</strong><small>日程管理 Skill</small></span></a><nav class="navigation" aria-label="主导航">${navigation.map(([label, links]) => `<div class="nav-group"><p class="nav-label">${label}</p>${links.map(([key, text, symbol]) => `<a class="nav-item" href="#${key}" aria-label="${text}" title="${text}"${route === key ? ' aria-current="page"' : ''}>${icon(symbol)}<span class="nav-text">${text}</span>${key === 'activity' && approvalCount ? `<span class="nav-count chip orange">${approvalCount}</span>` : ''}</a>`).join('')}</div>`).join('')}</nav><div class="sidebar-footer"><a class="profile-link" href="#settings" aria-label="个人设置" title="个人设置"${route === 'settings' ? ' aria-current="page"' : ''}><span class="avatar">${esc(name.slice(0, 1))}</span><span class="profile-copy"><span class="profile-name">${esc(name)}</span><span class="profile-label">个人设置</span></span>${icon('settings')}</a></div></aside>
     <div class="main-shell"><header class="topbar"><div class="breadcrumbs"><button type="button" class="icon-button mobile-menu" data-action="menu" aria-expanded="${drawerOpen}" aria-controls="app-sidebar" aria-label="打开导航">${icon('menu')}</button><span>工作台</span>${icon('right')}<strong>${routeLabels[route]}</strong></div><div class="topbar-actions">${route === 'overview' ? '' : `<span class="date-stamp" title="${esc(zone())}">${icon('calendar')}${esc(longDate(Date.now()))}</span>`}${workbenchActions(unread)}</div></header><main class="workspace" id="workspace" tabindex="-1">${views[route]()}</main></div>`;
   if (focus) app.querySelector('#workspace').focus();
   else if (activeId === 'quick-message' || activeId === 'chat-message') app.querySelector(`#${activeId}`)?.focus();
@@ -1184,7 +1184,7 @@ function lockWorkbench() {
   toast.hidden = true;
   toast.textContent = '';
   app.setAttribute('aria-busy', 'false');
-  app.innerHTML = `<main class="unlock-page" id="workspace" tabindex="-1"><section class="card unlock-card" aria-labelledby="unlock-title"><div class="brand-symbol">${icon('orbit')}</div><h1 id="unlock-title">解锁LifePilot工作台</h1><p>输入工作台令牌以查看私人数据和处理待确认操作。</p><form data-form="unlock" autocomplete="off">${field('工作台令牌', 'token', '', { type: 'password', required: true, maxlength: 512, autocomplete: 'off' })}<p class="form-error" role="alert" hidden></p><button class="button primary" type="submit">解锁</button></form></section></main>`;
+  app.innerHTML = `<main class="unlock-page" id="workspace" tabindex="-1"><section class="card unlock-card" aria-labelledby="unlock-title"><div class="brand-symbol">${icon('orbit')}</div><h1 id="unlock-title">解锁 TimeSkill 工作台</h1><p>输入工作台令牌以查看私人数据和处理待确认操作。</p><form data-form="unlock" autocomplete="off">${field('工作台令牌', 'token', '', { type: 'password', required: true, maxlength: 512, autocomplete: 'off' })}<p class="form-error" role="alert" hidden></p><button class="button primary" type="submit">解锁</button></form></section></main>`;
   app.querySelector('[name="token"]')?.focus();
 }
 
@@ -1210,7 +1210,7 @@ async function unlockWorkbench(form, token) {
   if (workbenchLocked) input.focus();
   else {
     app.setAttribute('aria-busy', 'true');
-    app.innerHTML = '<p class="loading-app" role="status">正在加载LifePilot工作台…</p>';
+    app.innerHTML = '<p class="loading-app" role="status">正在加载 TimeSkill 工作台…</p>';
     await refresh();
   }
 }

@@ -47,7 +47,7 @@ async function filesIn(dir) {
       if (entry.name === 'local-install.json') return [];
       const path = dir + '/' + entry.name;
       // Include only the published recording assets, including in the source ZIP and Git mirror.
-      if (path === 'src/timeagent-web/media' || path === '.agents/skills/timeagent/resources/runtime') return [];
+      if (path === 'src/timeagent-web/media' || path === '.agents/skills/timeskill/resources/runtime') return [];
       if (entry.isFile()) return [path];
       return entry.isDirectory() ? filesIn(path) : [];
     }),
@@ -89,23 +89,29 @@ async function releaseSources() {
 }
 
 export async function archiveDownload(name) {
-  if (name === 'downloads/timeagent-skill.zip') {
+  if (name === 'downloads/timeskill.zip' || name === 'downloads/timeagent-skill.zip') {
     const sources = await releaseSources();
-    const prefix = '.agents/skills/timeagent/';
+    const prefix = '.agents/skills/timeskill/';
+    const folder = name === 'downloads/timeskill.zip' ? 'timeskill' : 'timeagent';
     const skill = sources.filter(([path]) => path.startsWith(prefix))
-      .map(([path, bytes]) => ['timeagent/' + path.slice(prefix.length), bytes]);
-    const runtime = sources.map(([path, bytes]) => ['timeagent/resources/runtime/' + path, bytes]);
+      .map(([path, bytes]) => {
+        const relative = path.slice(prefix.length);
+        if (folder === 'timeagent' && relative === 'SKILL.md')
+          bytes = Buffer.from(bytes.toString('utf8').replace(/^name: timeskill$/m, 'name: timeagent'));
+        return [folder + '/' + relative, bytes];
+      });
+    const runtime = sources.map(([path, bytes]) => [folder + '/resources/runtime/' + path, bytes]);
     return zipFiles([...skill, ...runtime]);
   }
-  if (name === 'downloads/timeagent-source.zip') return zipFiles(await releaseSources());
-  throw new Error('未知的 TimeAgent 下载包。');
+  if (name === 'downloads/timeskill-source.zip' || name === 'downloads/timeagent-source.zip') return zipFiles(await releaseSources());
+  throw new Error('未知的 TimeSkill 下载包。');
 }
 
 export async function releaseMirror() {
   return sourceMirror(await releaseSources());
 }
 
-export const downloads = ['downloads/timeagent-skill.zip', 'downloads/timeagent-source.zip'];
+export const downloads = ['downloads/timeskill.zip', 'downloads/timeskill-source.zip', 'downloads/timeagent-skill.zip', 'downloads/timeagent-source.zip'];
 export function siteHtml(bytes, mode, repository = process.env.TIMEAGENT_REPOSITORY_URL, assets, runtime = false) {
   let html = bytes.toString();
   if (runtime && html.includes('name="timeagent-mode"'))

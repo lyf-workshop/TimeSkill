@@ -173,7 +173,7 @@ try {
     const result = await connect(values);
     if (values.json) console.log(JSON.stringify(result));
     else {
-      console.log(`TimeAgent 已接入 ${result.agent}。在与这个 Agent 的私聊里说「打开我的工作台」即可获取链接。`);
+      console.log(`TimeSkill 已接入 ${result.agent}。在与这个 Agent 的私聊里说「打开我的工作台」即可获取链接。`);
       console.log('直接试试「帮我看看明天有哪些安排」。');
     }
   }

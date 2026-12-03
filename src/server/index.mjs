@@ -355,7 +355,7 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
         throw new RequestError('工作台助理接口不存在。',404);
       }
       if (path.startsWith('/api/timeagent/')) {
-        if (!skillApi.requiresOperator || mode === 'demo') throw new RequestError('请连接本机 TimeAgent 个人工作台。', 404);
+        if (!skillApi.requiresOperator || mode === 'demo') throw new RequestError('请连接本机 TimeSkill 个人工作台。', 404);
         if (method === 'GET' && path === '/api/timeagent/state') {
           const workspace = store.get();
           return json(res, 200, {
@@ -368,7 +368,7 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
           const { state, result } = runWorkspaceTool(store, input, '个人工作台');
           return json(res, 200, { state, result });
         }
-        throw new RequestError('TimeAgent 接口不存在。', 404);
+        throw new RequestError('TimeSkill 接口不存在。', 404);
       }
       if (managed && method === 'GET' && path === '/api/onboarding/integrations') {
         return json(res, 200, { providers: await managed.describe(origin), ...(calendarSetup && { icloudSetup: true }) });
@@ -379,7 +379,8 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
       if (method === 'GET' && path === '/api/skills') return json(res, 200, { skills: skillListings(store.get()) });
       const skill = /^\/api\/skills\/([a-z-]+)(\/download)?$/.exec(path);
       if (method === 'GET' && skill?.[2]) {
-        const contents = skill[1] === 'timeagent' ? await archiveDownload('downloads/timeagent-skill.zip') : await skillDownload(skill[1]);
+        const archive = { timeskill: 'downloads/timeskill.zip', timeagent: 'downloads/timeagent-skill.zip' };
+        const contents = Object.hasOwn(archive, skill[1]) ? await archiveDownload(archive[skill[1]]) : await skillDownload(skill[1]);
         if (!contents) throw new RequestError('找不到此技能。', 404);
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${skill[1]}.zip"` });
         return res.end(contents);
@@ -521,5 +522,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const application = mode === 'demo' ? createDemoApplication(createApplication, { env, publicOrigin })
     : createApplication({ env, mode, publicOrigin, file: env.AGENT_DB_FILE || fileURLToPath(new URL('data/lifepilot.sqlite', root)) });
   const host = process.env.AGENT_LISTEN_HOST || '127.0.0.1';
-  application.server.listen(port, host, () => console.log(`TimeAgent 已启动 · http://${host}:${port} · ${mode}`));
+  application.server.listen(port, host, () => console.log(`TimeSkill 已启动 · http://${host}:${port} · ${mode}`));
 }

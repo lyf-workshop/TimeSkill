@@ -50,7 +50,7 @@ function starterSteps(steps) {
   }).join('')}</ol>`;
 }
 
-const agentPrompt = '请在我的 TimeAgent 个人工作区创建橙色「辩论」类型，默认 90 分钟。把整理辩题与论据、撰写立论与攻防提纲、队内演练保存为「准备模辩」，按比赛日期倒排。先预览下周五 19:00 的校队模辩。';
+const agentPrompt = '请在我的 TimeSkill 个人工作区创建橙色「辩论」类型，默认 90 分钟。把整理辩题与论据、撰写立论与攻防提纲、队内演练保存为「准备模辩」，按比赛日期倒排。先预览下周五 19:00 的校队模辩。';
 export function customizePage(state) {
   const categories = state.categories || [];
   const shortcuts = state.shortcuts || [];

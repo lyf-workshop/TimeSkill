@@ -4,14 +4,14 @@ import { projectResource } from '../components/project-resources.mjs';
 export function aboutContent() {
   const flow = [
     ['terminal', '外部 Agent', '理解校园通知'],
-    ['plug', 'TimeAgent Skill', '调用日程工具'],
+    ['plug', 'TimeSkill', '提供日程工具'],
     ['layers', '个人服务', '授权与排程'],
     ['calendar', '工作台', '查看结果'],
   ];
   return `<div class="about-project">
     <header class="about-intro"><span>Qoder 高校创造力大赛参赛作品</span>
-      <h3>让你的 AI Agent 真正掌管时间。</h3>
-      <p>把老师的改期通知交给 Agent。它可以查课表、避开冲突、重排作业，你能在工作台核对每一次变动。</p>
+      <h3>TimeSkill · 日程管理 Skill</h3>
+      <p>把老师的改期通知发给自己的 Codex 或 OpenClaw。它会调用 TimeSkill 查课表、核对冲突并调整安排，你可以在个人工作台查看结果。</p>
     </header>
     <ol class="about-flow" aria-label="个人工作区的调用流程">${flow.map(([icon, title, detail]) => `<li><span class="about-flow-icon">${ico(icon, 18)}</span><span><strong>${title}</strong><small>${detail}</small></span></li>`).join('')}</ol>
     <dl class="about-data">

@@ -9,3 +9,4 @@ tmp/
 **/references/local-install.json
 *.qoder.site
 .agents/skills/timeagent/resources/runtime/
+.agents/skills/timeskill/resources/runtime/

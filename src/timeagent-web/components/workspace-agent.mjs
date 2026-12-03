@@ -78,9 +78,9 @@ export function workspaceAgentPanel(view,evidence,{personal,browser,hosted}) {
 
 export function recordingDialog() {
   return `<div class="workspace-recording"><video controls playsinline preload="metadata" tabindex="0" poster="./media/timeagent-demo-poster.jpg"
-    src="./media/timeagent-demo.mp4" aria-label="OpenClaw 通过 TimeAgent Skill 写入日历的实测回放">
+    src="./media/timeagent-demo.mp4" aria-label="OpenClaw 调用日程管理 Skill 写入日历的实测回放">
     <track kind="captions" label="简体中文" srclang="zh-CN" src="./media/timeagent-demo.zh.vtt" default>
-    </video><div><span>普通话旁白 · 中文字幕</span><a class="text-link" href="./guide/recording.md" target="_blank" rel="noopener">录制分镜${ico('arrowUp',12)}</a></div></div>`;
+    </video><div><span>录制时的名称为 TimeAgent · 普通话旁白 · 中文字幕</span><a class="text-link" href="./guide/recording.md" target="_blank" rel="noopener">录制分镜${ico('arrowUp',12)}</a></div></div>`;
 }
 
 function occupied(invoke,event) {

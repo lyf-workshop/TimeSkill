@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'output', 'qoder-sites');
 await mkdir(output, { recursive: true });
 const files = await siteFiles();
-const web = join(await mkdtemp(join(output, 'timeagent-')), 'site');
+const web = join(await mkdtemp(join(output, 'timeskill-')), 'site');
 await Promise.all(
   [...files].map(async ([name, bytes]) => {
     const target = join(web, name);

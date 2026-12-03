@@ -22,7 +22,7 @@ async function save(name, bytes) {
 
 const hashes = [];
 const site = await siteFiles();
-const siteArchive = 'TimeAgent-Qoder-Sites.zip';
+const siteArchive = 'TimeSkill-Qoder-Sites.zip';
 const archive = zipFiles([...site.keys()].sort().map(name => [name, site.get(name)]));
 const packages = new Map([[siteArchive, archive]]);
 for (const download of downloads) {

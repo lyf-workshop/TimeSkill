@@ -1,6 +1,6 @@
-# TimeAgent 验收记录与复测
+# TimeSkill 验收记录与复测
 
-本版在 Windows 上使用真实 Chrome、Node、SQLite、OpenClaw、Ollama、本机 Codex app-server 和 Qoder CN CLI 测试。对外部 Agent 的写入测试使用独立的临时数据库。页面展示的用户数据和实录均来自公开示例或专门的测试工作区。
+以下记录来自 Windows 上使用 Chrome、Node、SQLite、OpenClaw、Ollama、本机 Codex app-server 和 Qoder CN CLI 的验收。对外部 Agent 的写入测试使用独立的临时数据库。页面展示的用户数据和实录均来自公开示例或专门的测试工作区。早期实录保留采集时的项目名 TimeAgent 和工具调用内容。
 
 ## 一分钟体验
 

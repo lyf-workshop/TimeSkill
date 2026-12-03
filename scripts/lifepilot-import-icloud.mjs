@@ -33,7 +33,7 @@ function readCourse(component) {
   const unsupported = ['rrule','rdate','exrule','exdate','recurrence-id','attendee','organizer','attach','duration','url'];
   if (value('x-timeagent-type').toLowerCase() !== 'course' || unsupported.some(key => component.hasProperty(key)) ||
       component.getAllSubcomponents().length || ['CANCELLED','TENTATIVE'].includes(value('status').toUpperCase())) {
-    invalid('请选择已核对、按上课日期展开的 TimeAgent 课程 ICS，去除邀请、附件、提醒及重复规则。');
+    invalid('请选择已核对、按上课日期展开的 TimeSkill 课程 ICS，去除邀请、附件、提醒及重复规则。');
   }
   if (value('transp').toUpperCase() === 'TRANSPARENT' || value('x-timeagent-fixed').toLowerCase() === 'false') {
     invalid('课表导入仅接受固定且占用时间的课程。');
@@ -51,7 +51,7 @@ export function parseCourseFile(text) {
   try {
     const cal = new ICAL.Component(ICAL.parse(text.replace(/^\uFEFF/, '')));
     if (cal.name !== 'vcalendar' || cal.hasProperty('method') ||
-        cal.getAllSubcomponents().some(c => !['vevent','vtimezone'].includes(c.name))) invalid('请选择 TimeAgent 导出的课程日历文件。');
+        cal.getAllSubcomponents().some(c => !['vevent','vtimezone'].includes(c.name))) invalid('请选择 TimeSkill 导出的课程日历文件。');
     const rows = cal.getAllSubcomponents('vevent').map(readCourse).sort((a,b) => a.start.localeCompare(b.start));
     if (!rows.length || rows.length > 500 || new Set(rows.map(e=>e.uid)).size !== rows.length ||
         new Set(rows.map(pairKey)).size !== rows.length) invalid('课表须含 1 至 500 次不同的课程，请核对重复记录。');
@@ -60,7 +60,7 @@ export function parseCourseFile(text) {
     return { rows, range };
   } catch (error) {
     if (error instanceof ImportError) throw error;
-    invalid('无法解析课程时间或 ICS 格式，请重新从 TimeAgent 导出。');
+    invalid('无法解析课程时间或 ICS 格式，请重新从 TimeSkill 导出。');
   }
 }
 
@@ -70,7 +70,7 @@ const campusZone = ['BEGIN:VTIMEZONE','TZID:Asia/Shanghai','BEGIN:STANDARD','DTS
 function singleCourse(row) {
   const calendar = new ICAL.Component('vcalendar');
   calendar.addPropertyWithValue('version','2.0');
-  calendar.addPropertyWithValue('prodid','-//TimeAgent//Campus Calendar//ZH');
+  calendar.addPropertyWithValue('prodid','-//TimeSkill//Campus Calendar//ZH');
   const timezone = new ICAL.Component(ICAL.parse(campusZone));
   calendar.addSubcomponent(timezone);
   const item = new ICAL.Component('vevent');
@@ -168,7 +168,7 @@ export async function runIcloudCourseImport({ file, interactive = false, open = 
   if (before.conflicts.length) return report('conflicts',before);
   if (!before.pending.length) return report('verified',before);
   if (open) {
-    const launched = openWindow({title:'TimeAgent · 导入 Apple 日历',script,args:['--file',path,'--interactive']});
+    const launched = openWindow({title:'TimeSkill · 导入 Apple 日历',script,args:['--file',path,'--interactive']});
     return report(launched ? 'window-opened' : 'terminal-required',before);
   }
   if (!interactive) return report('preview',before);

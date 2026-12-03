@@ -1,4 +1,4 @@
-# TimeAgent 安装指南
+# TimeSkill 安装指南
 
 [安装 Skill 与个人服务](guides/installation.md)
 

@@ -1,19 +1,19 @@
-# TimeAgent 部署
+# TimeSkill 部署
 
 ## Qoder Sites 公开评审
 
-只需提交 ZIP 时，在项目根目录运行 `npm run release:pack`。参赛网站输出到 `output/release/TimeAgent-Qoder-Sites.zip`。同目录的 `timeagent-source.zip` 包含完整源码，`timeagent-skill.zip` 包含 Agent 可以直接安装的 Skill 和个人服务。`SHA256SUMS.txt` 可核对三份 ZIP。以下步骤用于制作和预览独立站点目录。
+只需提交 ZIP 时，在项目根目录运行 `npm run release:pack`。参赛网站输出到 `output/release/TimeSkill-Qoder-Sites.zip`。同目录的 `timeskill-source.zip` 包含完整源码，`timeskill.zip` 包含 Agent 可以直接安装的 Skill 和个人服务。`SHA256SUMS.txt` 可核对三份 ZIP。以下步骤用于制作和预览独立站点目录。
 
-1. 在源码根目录运行 `npm ci`、`npm test`、`npm run qoder:build`。最后一个命令打印全新的 `output/qoder-sites/timeagent-*/site` 目录。每次构建使用独立目录，避免旧包残留。
+1. 在源码根目录运行 `npm ci`、`npm test`、`npm run qoder:build`。最后一个命令打印全新的 `output/qoder-sites/timeskill-*/site` 目录。每次构建使用独立目录，避免旧包残留。
 2. 可先在该 **site 目录** 运行 `python -m http.server 4326 --bind 127.0.0.1`，打开控制台对应地址。浏览器需要通过 HTTP(S) 加载 ES 模块。
 3. 使用已登录的 **Qoder CN** 客户端，把上一步打印的静态目录作为发布源。可在 Qoder CN CLI 对话中告诉 Sites「将此目录发布为评委可公开访问的静态站点」，核对构建目录和访问策略并确认。CLI 中用 `/sites` 查看部署状态和真实 HTTPS URL。可先运行 `qodercn sites list`（使用旧版命令名时为 `qoderclicn sites list`） 检查当前身份。[Qoder CN 官方 Sites 指南](https://docs.qoder.cn/cli/sites)
 4. 从无痕浏览器打开生成的 HTTPS 地址，运行 Playground 场景，导入示例课表，并下载首次使用的完整安装包。将已核验的公网地址写入天池赛题论坛的作品帖。[官方提交清单](https://tianchi.aliyun.com/competition/entrance/532536/information) · [赛题论坛](https://tianchi.aliyun.com/competition/entrance/532536/forum)
 
 ### 给用户的下载入口
 
-Qoder Sites 公网首页可以直接分发构建目录中的 ZIP。交给 Codex 或 OpenClaw 安装时选择 `downloads/timeagent-skill.zip`。需要从源码开发或部署时选择 `downloads/timeagent-source.zip`。
+Qoder Sites 公网首页可以直接分发构建目录中的 ZIP。交给 Codex 或 OpenClaw 安装时选择 `downloads/timeskill.zip`。需要从源码开发或部署时选择 `downloads/timeskill-source.zip`。
 
-长期维护时，可把同一份 ZIP 附到公开 GitHub 仓库的 Release 中，并为每版保留标签和更新说明。保持附件名不变，网站就可以始终链接到 `releases/latest/download/timeagent-source.zip`。[GitHub 发行附件链接](https://docs.github.com/zh/repositories/releasing-projects-on-github/linking-to-releases)
+在 GitHub 仓库 `lyf-workshop/TimeSkill` 的 Release 中发布 Skill、源码包和 `SHA256SUMS.txt`。使用者可以从固定地址下载当前版本。[下载最新版 Skill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [GitHub 发行附件链接](https://docs.github.com/zh/repositories/releasing-projects-on-github/linking-to-releases)
 
 公开版自带共享业务模块、PDF.js、示例 PDF、Skill ZIP、源码包和采集的外部 Agent 记录。沙盒里输入的资料保存在该浏览器同源存储中。公开评审无需模型、外部后端或个人 API。项目目录中的 `data/`、`.env`、运行时配置、个人课程表和 `node_modules/` 不进入源码下载包。部署时仅选构建目录。构建运行中需要项目源码和已安装的依赖。
 

@@ -1,6 +1,6 @@
-# 第一次在 Codex 或 OpenClaw 使用 TimeAgent
+# 第一次在 Codex 或 OpenClaw 使用 TimeSkill
 
-TimeAgent 的个人服务在本机运行。Codex 和 OpenClaw 可连接同一个个人工作区，各自使用独立授权。下文命令中的 `lifepilot` 是项目原有的服务名。
+TimeSkill 是安装到 Codex 或 OpenClaw 的日程管理 Skill。配套的个人服务在本机运行，两个客户端可用各自的授权连接同一个工作区。下文命令中的 `lifepilot` 是项目原有的服务名。
 
 ## 在浏览器打开工作台
 
@@ -32,7 +32,7 @@ npm run connect -- --agent openclaw
 
 ## 导入课表和连接手机日历
 
-**只想把课表放进手机**时，直接从网站打开「课表导入」页，核对首周日期和节次，点击「下载手机日历文件（.ics）」。文件在浏览器里生成，无需安装 Skill 或把手机账号交给 TimeAgent。
+**只想把课表放进手机**时，直接从网站打开「课表导入」页，核对首周日期和节次，点击「下载手机日历文件（.ics）」。文件在浏览器里生成，无需安装 Skill 或把手机账号交给 TimeSkill。
 
 - iPhone 在系统「邮件」中打开收到的 .ics 附件并导入；Mac 可在「日历」的「文件 → 导入」中选择文件及目标日历。[Apple 的 iPhone 指南](https://support.apple.com/zh-cn/guide/iphone/-ipha0d932e96/ios) · [Mac 日历导入指南](https://support.apple.com/zh-cn/guide/calendar/-icl1023/mac)
 - 使用 Google 日历的安卓手机，在电脑浏览器打开 Google 日历的「设置 → 导入和导出」，选 .ics 文件和目标日历，手机端使用同一账号同步后查看。[Google 日历导入](https://support.google.com/calendar/answer/37118?hl=zh-Hans) · [Android 同步](https://support.google.com/calendar/answer/151674?hl=zh-Hans)
@@ -51,7 +51,7 @@ node scripts/lifepilot-import-icloud.mjs --file "课程.ics" --interactive
 
 第二行只做预检，可用于重复核对同一份文件。第三行会展示目标日历及导入范围，并在终端接受确认。
 
-要把课表存进个人工作台，可直接把 ICS 文件发给已连接的 Agent，说「把附件导入我的 TimeAgent 日历，导好后核对时间、地点，再打开这份日历」。Agent 会读取附件、调用导入工具并查回实际保存的日程。个人服务与浏览器分处两台设备时，按 Agent 返回的工作区编号连接保存日程的那台设备。[按部署位置打开工作台](installation.md#workbench-location)
+要把课表存进个人工作台，可直接把 ICS 文件发给已连接的 Agent，说「把附件导入我的 TimeSkill 日历，导好后核对时间、地点，再打开这份日历」。Agent 会读取附件、调用导入工具并查回实际保存的日程。个人服务与浏览器分处两台设备时，按 Agent 返回的工作区编号连接保存日程的那台设备。[按部署位置打开工作台](installation.md#workbench-location)
 
 手动配置手机日历时，在本机交互终端运行对应命令，并按提示输入凭据。密码、密钥和刷新令牌在输入时会隐藏。
 

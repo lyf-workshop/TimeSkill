@@ -40,11 +40,11 @@ export function sourceMirror(entries) {
   }
   const evidence = entries.find(([path]) => path === 'src/timeagent-web/evidence/agent.json');
   const epoch = evidence ? Math.floor(Date.parse(JSON.parse(evidence[1]).executedAt) / 1000) : 0;
-  const signature = 'TimeAgent <release@timeagent.invalid> ' + epoch + ' +0000';
+  const signature = 'TimeSkill <release@timeskill.invalid> ' + epoch + ' +0000';
   const commit = object(
     'commit',
     Buffer.from(
-      'tree ' + tree(root) + '\nauthor ' + signature + '\ncommitter ' + signature + '\n\nTimeAgent release snapshot\n',
+      'tree ' + tree(root) + '\nauthor ' + signature + '\ncommitter ' + signature + '\n\nTimeSkill release snapshot\n',
     ),
   );
   assets.set('source.git/HEAD', Buffer.from('ref: refs/heads/main\n'));

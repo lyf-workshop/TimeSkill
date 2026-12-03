@@ -255,7 +255,7 @@ export function recordFailure(state,name,args,options={},message='调用失败�
 export function runTool(state,name,args={},options={}) {
   try {
     const definition = definitions.get(name);
-    if (!definition) invalid('未知的 TimeAgent 工具。',404);
+    if (!definition) invalid('未知的 TimeSkill 工具。',404);
     validate(args,definition.inputSchema);
     const next = {...state,events:[...state.events],tasks:[...state.tasks],blocks:[...state.blocks],
       categories:[...(state.categories ?? [])],shortcuts:[...(state.shortcuts ?? [])],shortcutRuns:[...(state.shortcutRuns ?? [])],

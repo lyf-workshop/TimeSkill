@@ -151,7 +151,7 @@ export function runWorkspaceTool(store, input, source, { external = false, allow
     const state = readTimeAgent(workspace);
     try {
       const validate = validators.get(tool);
-      if (!validate) throw new RequestError('未知的 TimeAgent 工具。', 404);
+      if (!validate) throw new RequestError('未知的 TimeSkill 工具。', 404);
       if (!validate(args)) throw new RequestError('工具参数不符合接口定义。');
       if (requestId !== undefined && (typeof requestId !== 'string' || !requestIdPattern.test(requestId))) {
         throw new RequestError('请求 ID 格式无效。');

@@ -120,7 +120,7 @@ function calendarTime(value, allDay) {
 export function exportCalendar(state, now) {
   const calendar = new ICAL.Component('vcalendar');
   calendar.addPropertyWithValue('version','2.0');
-  calendar.addPropertyWithValue('prodid','-//TimeAgent//Campus Calendar//ZH');
+  calendar.addPropertyWithValue('prodid','-//TimeSkill//Campus Calendar//ZH');
   const entries = [...state.events, ...state.blocks];
   for (const entry of entries) {
     const event = new ICAL.Component('vevent');

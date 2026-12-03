@@ -5,7 +5,7 @@ description: "Use LifePilot for 每日简报. 回应“今天有哪些要紧事�
 
 # LifePilot 每日简报
 
-个人工作台日历支持直接记事、查课表与排程，Agent 与网页共用数据。查这本日历的安排、课程和可排时段时，在相应 timeagent 工具中传 `calendarScope:"workspace"`，说明依据工作台记录。用户说“打开工作台”或“打开网页日历”时，在用户与 Agent 的私聊中通过当前 MCP 调用 `open_workbench` 并原样返回其私密登录链接，日历传 `page:"calendar"`。浏览器与服务明确同机时可传 `browserLocation:"same-device"`，其他情况用默认位置。详见 timeagent 的打开工作台流程。需要查本人实际行程时，用 `calendarScope:"personal"`，并可静默运行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json` 核验已有来源；OpenClaw 加 `--client openclaw`。可从本技能 `references/local-install.json` 的 `projectRoot` 定位项目。缺少外部连接时，工作台继续可用。根据 coverage 说明数据范围，明确要求核对或写入手机日历时再引导授权。 以用户时区说明日期，优先展示最近的安排、截止日期与需要用户决定的问题。
+个人工作台日历支持直接记事、查课表与排程，Agent 与网页共用数据。查这本日历的安排、课程和可排时段时，在相应 timeagent 工具中传 `calendarScope:"workspace"`，说明依据工作台记录。用户说“打开工作台”或“打开网页日历”时，在用户与 Agent 的私聊中通过当前 MCP 调用 `open_workbench` 并原样返回其私密登录链接，日历传 `page:"calendar"`。浏览器与服务明确同机时可传 `browserLocation:"same-device"`，其他情况用默认位置。详见 timeskill 的打开工作台流程。需要查本人实际行程时，用 `calendarScope:"personal"`，并可静默运行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json` 核验已有来源；OpenClaw 加 `--client openclaw`。可从本技能 `references/local-install.json` 的 `projectRoot` 定位项目。缺少外部连接时，工作台继续可用。根据 coverage 说明数据范围，明确要求核对或写入手机日历时再引导授权。 以用户时区说明日期，优先展示最近的安排、截止日期与需要用户决定的问题。
 
 ## 调用
 

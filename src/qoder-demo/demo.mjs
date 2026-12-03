@@ -189,7 +189,7 @@ function readWeeks(value, termLength) {
 function downloadAppleCourses(events, courses, startDate) {
   const calendar = new ICAL.Component('vcalendar');
   calendar.addPropertyWithValue('version', '2.0');
-  calendar.addPropertyWithValue('prodid', '-//TimeAgent//Campus PDF//ZH');
+  calendar.addPropertyWithValue('prodid', '-//TimeSkill//Campus PDF//ZH');
   const stamp = ICAL.Time.fromJSDate(new Date(), true);
   for (const event of events) {
     const row = new ICAL.Component('vevent');
@@ -209,7 +209,7 @@ function downloadAppleCourses(events, courses, startDate) {
     calendar.addSubcomponent(row);
   }
   const url = URL.createObjectURL(new Blob([calendar.toString() + '\r\n'], {type:'text/calendar;charset=utf-8'}));
-  const link = node('a', null, {href:url, download:`TimeAgent-课表-${startDate}.ics`});
+  const link = node('a', null, {href:url, download:`TimeSkill-课表-${startDate}.ics`});
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -276,7 +276,7 @@ async function confirmCourses(exportForApple) {
   }
   const calendar = new ICAL.Component('vcalendar');
   calendar.addPropertyWithValue('version', '2.0');
-  calendar.addPropertyWithValue('prodid', '-//TimeAgent//Campus PDF//ZH');
+  calendar.addPropertyWithValue('prodid', '-//TimeSkill//Campus PDF//ZH');
   // Consecutive weeks are one series. Disjoint teaching weeks stay disjoint.
   const byCourse = new Map();
   for (const event of events) {

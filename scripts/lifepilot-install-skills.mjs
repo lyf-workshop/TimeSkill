@@ -2,10 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { skillCatalog } from '../src/server/skill-catalog.mjs';
-
-const primary = ['timeagent', 'lifepilot-setup'];
-const allNames = ['lifepilot-setup', ...skillCatalog.map(skill => skill.id)];
+const primary = ['timeskill', 'lifepilot-setup'];
 // Previously distributed, unmarked files can be upgraded without replacing personal edits.
 const legacyDigests = new Set([
   '699b8d67662d3b5325dc103eae57faa11811958a874e9c7232d81d0f4ee11455', // timeagent
@@ -31,8 +28,8 @@ async function replaceFile(file, contents) {
     await unlink(temp).catch(() => {});
   }
 }
-async function installOne(project, name, target) {
-  const source = join(project, '.agents', 'skills', name);
+async function installOne(project, name, target, sourceProject = project) {
+  const source = join(sourceProject, '.agents', 'skills', name);
   if (resolve(target) === resolve(source)) return;
   const entry = await lstat(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (entry?.isSymbolicLink()) throw new Error('同名技能目录已有链接，请检查其来源：' + target);
@@ -57,15 +54,23 @@ async function installOne(project, name, target) {
   if (previous?.toString() !== metadata) await replaceFile(receipt, metadata);
 }
 
+// Older personal runtimes can keep serving their existing data and MCP bridge.
+export async function installTimeSkill({ project, root, sourceProject = project }) {
+  const oldReceipt = await readOptional(join(root, 'timeagent', 'references', 'local-install.json'));
+  if (oldReceipt && resolve(JSON.parse(oldReceipt).projectRoot) !== resolve(project))
+    throw new Error('原日程 Skill 已关联其他个人工作区，请检查原安装收据。');
+  await installOne(project, 'timeskill', join(root, 'timeskill'), sourceProject);
+}
+
 export async function installAgentSkills({ agent, project, workspace, userSkillDirectory = join(homedir(), '.agents', 'skills') }) {
   // Codex searches user skills from unrelated repositories. An explicit workspace stays project-scoped.
   const userWide = agent === 'codex' && !workspace;
-  const names = userWide ? primary : allNames;
+  const names = userWide ? primary : ['lifepilot-setup', ...(await import('../src/server/skill-catalog.mjs')).skillCatalog.map(skill => skill.id)];
   const root = userWide ? userSkillDirectory : agent === 'codex' ? join(workspace, '.agents', 'skills') : join(workspace, 'skills');
   if (!userWide && resolve(root) === resolve(project, '.agents', 'skills')) return { skills: names.length, skillDirectory: root };
   for (const name of names) {
-    const target = userWide || name === 'timeagent' ? join(root, name) : join(root, 'lifepilot', name);
-    await installOne(project, name, target);
+    if (name === 'timeskill') await installTimeSkill({ project, root });
+    else await installOne(project, name, userWide ? join(root, name) : join(root, 'lifepilot', name));
   }
   return { skills: names.length, skillDirectory: root };
 }

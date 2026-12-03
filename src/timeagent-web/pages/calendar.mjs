@@ -70,7 +70,7 @@ function mountBrowserCalendar(node, state, ui, onCreate) {
     node.textContent = '日历组件未能加载，请刷新页面。';
     return null;
   }
-  // TimeAgent stores Shanghai wall times. UTC mode preserves those clock labels in any browser time zone.
+  // UTC mode preserves the stored Shanghai wall times in any browser time zone.
   const calendar = new globalThis.FullCalendar.Calendar(node, {
     locale: 'zh-cn', timeZone: 'UTC', firstDay: 1,
     initialDate: ui.anchor, initialView: fullCalendarViews[ui.view],

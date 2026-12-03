@@ -464,7 +464,7 @@ export async function verifyOnboardingClient(state, client, {identity = false} =
     const body = await response.json();
     if (!response.ok || body.clientId !== client || body.result?.apiVersion !== 1 || !Array.isArray(body.result.tools)) throw new Error();
     if (!body.result.tools.some(tool => tool.name === 'timeagent_list_events')) {
-      throw new OnboardingError('当前服务未提供 TimeAgent 日程工具。请启用 TimeAgent 技能，或重启旧版本机服务后重试。');
+      throw new OnboardingError('当前服务未提供 TimeSkill 日程工具。请启用 TimeSkill 技能，或重启旧版本机服务后重试。');
     }
     return identity ? {workspaceId:body.result.workspaceId,tools:body.result.tools,
       ...(body.result.workbenchUrl && {workbenchUrl:body.result.workbenchUrl})} : body.result.tools;

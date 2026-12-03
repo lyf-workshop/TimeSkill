@@ -19,7 +19,7 @@ if (!available.models?.some((item) => item.name === model))
 const work = await mkdtemp(join(tmpdir(), 'timeagent-agent-'));
 const workspace = join(work, 'workspace');
 await mkdir(join(workspace, 'skills'), { recursive: true });
-await cp(join(root, '.agents', 'skills', 'timeagent'), join(workspace, 'skills', 'timeagent'), { recursive: true });
+await cp(join(root, '.agents', 'skills', 'timeskill'), join(workspace, 'skills', 'timeskill'), { recursive: true });
 const token = () => randomBytes(32).toString('base64url');
 const operator = token();
 const key = token();

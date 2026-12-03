@@ -1,6 +1,6 @@
-# 安装 TimeAgent 并连接个人工作区
+# 给 Codex 或 OpenClaw 安装 TimeSkill
 
-**先把事情交给自己的 Agent。** 例如，把 ICS 附件发给 OpenClaw，说「把这份课表导入我的个人工作台，导完帮我核对，再打开这份日历」。已连接的 Agent 会调用 Skill 导入并查询结果。第一次使用可按下文安装。个人服务在另一台设备上时，通过工作区编号找到同一本日历。[按部署位置打开工作台](#workbench-location)
+TimeSkill 是供个人 Agent 使用的日程管理 Skill。安装后，把 ICS 附件发给 OpenClaw，说「把这份课表导入我的个人工作台，导完帮我核对，再打开这份日历」。OpenClaw 会调用 Skill 导入课表并查询结果。首次安装可下载包含个人服务的 Skill 包。[下载 TimeSkill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [按部署位置打开工作台](#workbench-location)
 
 只用浏览器时，可直接收藏[自己的浏览器工作台](https://timeagent-5d32wd2jis1.qoder.zone/?workspace=browser#home)。电脑和手机都能打开，首页提供日程和待办。数据保存在该设备对应的浏览器；更换设备时可用 ICS 转移日程。评委可在示例工作台的「交给 Agent」查看真实对话、Skill 调用和日历回执。
 
@@ -18,18 +18,18 @@
 
 ## 本机安装步骤（供 Agent 或手动安装使用）
 
-1. 使用发布的 **timeagent-skill.zip** 时，可以直接交给能执行本机命令的 Agent，说「安装这个 Skill，然后打开我的工作台」。包内附有个人服务，首次由 Agent 安装依赖并连接，已连接的用户继续使用原工作区。手工部署也可以使用**完整项目包**，在长期保留的项目目录执行 `npm ci`，按当前客户端执行下列两行中的一行。
+1. 使用发布的 **timeskill.zip** 时，可以直接交给能执行本机命令的 Agent，说「安装这个 Skill，然后打开我的工作台」。包内附有个人服务，首次由 Agent 安装依赖并连接，已连接的用户继续使用原工作区。手工部署也可以使用**完整项目包**，在长期保留的项目目录执行 `npm ci`，按当前客户端执行下列两行中的一行。
 
    ```sh
    npm run connect -- --agent codex
    npm run connect -- --agent openclaw
    ```
 
-2. 安装器注册本机 `lifepilot` MCP 服务，为当前客户端配置工具令牌。Codex 默认在当前用户的技能目录发现 TimeAgent，OpenClaw 在默认 Agent 的工作区发现它。便携客户端可加 `--cli <可执行文件或 Node 入口>`。如需指定已有工作区可加 `--workspace <目录>`。保留完整项目目录供服务和已安装的工具使用。
+2. 安装器注册本机 `lifepilot` MCP 服务，为当前客户端配置工具令牌。Codex 默认在当前用户的技能目录发现 TimeSkill，OpenClaw 在默认 Agent 的工作区发现它。便携客户端可加 `--cli <可执行文件或 Node 入口>`。如需指定已有工作区可加 `--workspace <目录>`。保留完整项目目录供服务和已安装的工具使用。
 3. 当问题依赖已有行程时，从项目目录执行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json`。本机待办和普通活动直接使用相应工具。Agent 调用日历命令时，可附加 `--client codex` 或 `--client openclaw`，让执行记录反映当前来源。已就绪的默认来源可直接复用。如果需要指定默认来源，用用户选定的 `icloud`、`google` 或 `local` 替换 `<provider>`，运行 `node scripts/lifepilot-connect.mjs --calendar <provider> --set-default --json`。首次授权使用 `--calendar icloud --open --wait --json` 或 `--calendar google --open --json`。Apple 引导优先在本机浏览器打开，直接在页面授权即可；无法自动打开时，按返回提示打开本地链接或使用终端。浏览器授权完成后，等待中的安装命令会返回，Agent 继续原先的请求。也可在页面选「这次先跳过」，继续按工作台记录办理。使用终端后备时再检查实际结果。
 4. 对刚接入的 Agent 说「打开我的工作台」，在自己的浏览器点开一次性链接。说「打开我的日历」会直达课表。需要从本机项目目录调起桌面浏览器时可运行 `npm run connect -- --open-workbench`；日历使用 `--open-workbench-calendar`。本机和固定域名可收藏解锁后的地址；临时 HTTPS 连接到期后，再向 Agent 要一条链接即可。
 
-如需 Agent 写入并核对**已连接的 iCloud**，把核对过的 TimeAgent 课表 ICS 附给 Agent，并说「导入这份课表，帮我核对有没有重复」。预检只读，需要写入时在本机确认。使用终端时可执行 `npm run calendar:import -- --file "课程.ics" --interactive`。
+如需 Agent 写入并核对**已连接的 iCloud**，把核对过的 TimeSkill 课表 ICS 附给 Agent，并说「导入这份课表，帮我核对有没有重复」。预检只读，需要写入时在本机确认。使用终端时可执行 `npm run calendar:import -- --file "课程.ics" --interactive`。
 
 若使用过旧版 LifePilot 安装器并收到服务版本提示，重启原个人服务以加载新代码，保留 `data/onboarding/`。首次引导的服务地址通常在 4313，另行运行 `npm start` 默认在 4310，两个端口可对应不同工作区。
 
@@ -66,7 +66,7 @@ node scripts/lifepilot-connect.mjs --workbench-info --client openclaw --workspac
 
 ## Qoder CN 或手工配置的 Agent
 
-在项目内将 ZIP 的 `timeagent` 目录解压至 `.qoder/skills/timeagent/`。如果用已提供的完整源码，可从 `.agents/skills/timeagent/` 复制同一目录。以下步骤在自己管理的服务实例执行。
+将 ZIP 中的 `timeskill/` 放入项目的 `.qoder/skills/`，确保 `.qoder/skills/timeskill/SKILL.md` 存在。如果使用完整源码，可从 `.agents/skills/timeskill/` 复制同一目录。以下步骤在自己管理的服务实例执行。
 
 1. 复制项目根目录的 `.env.example` 为 `.env`。设 `AGENT_MODE=personal`、`AGENT_TIME_ZONE=Asia/Shanghai`，选一个本机空闲的 `PORT`。运行下行命令两次，分别生成工作台密钥及客户端令牌。
 
@@ -110,7 +110,7 @@ node scripts/lifepilot-connect.mjs --workbench-info --client openclaw --workspac
 在已注入**客户端令牌**的终端运行下面的命令。结果中的 `clientId` 应与所用身份一致，授权工具列在 `result.tools`。这会发出真正的 API 请求。
 
 ```sh
-node .agents/skills/timeagent/scripts/lifepilot.mjs list_tools
+node .agents/skills/timeskill/scripts/lifepilot.mjs list_tools
 ```
 
 个人服务默认监听回环地址。授权的本人 Agent 可以按需生成短时跨设备入口；管理员也可配置固定域名。公开演示站用于体验，个人 Skill 应指向自己的服务。遇到 401 时重新领取自己的登录链接，遇到 403 时核对工具权限与访问来源。[服务器部署说明](hosted.md)

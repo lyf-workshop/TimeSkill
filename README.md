@@ -1,16 +1,16 @@
-# TimeAgent
+# TimeSkill · 日程管理 Skill
 
-TimeAgent 给现有的 Codex、OpenClaw 和其他能执行 Skill 的客户端提供日程与任务工具。大学生可以把组会改期通知交给自己的 Agent，在工作台看到原日程的变化、空闲时段和重排后的作业计划。
+TimeSkill 是一项供 Codex 和 OpenClaw 调用的日程管理 Skill。你可以把组会改期通知交给自己的 Agent，它会按 Skill 的指引找到原日程、检查冲突并更新日历。打开配套的个人工作台，就能核对改期结果和接下来的安排。
 
-## 给自己的 Agent 安装
+## 安装日程管理 Skill
 
 可以直接把这句话发给自己的 Codex 或 OpenClaw。
 
-> 请从 https://github.com/lyf-workshop/TimeAgent/releases/latest 下载 `timeagent-skill.zip`，按同一版本的 `SHA256SUMS.txt` 核对文件，解压后阅读 `timeagent/SKILL.md`，为当前 Agent 安装 TimeAgent 并打开我的个人工作台。
+> 请从 https://github.com/lyf-workshop/TimeSkill/releases/latest 下载 `timeskill.zip`，按同一版本的 `SHA256SUMS.txt` 核对文件，解压后阅读 `timeskill/SKILL.md`，为当前 Agent 安装 TimeSkill 并打开我的个人工作台。
 
-需要 Node.js 22.16 或以上版本、npm 和对应 Agent 的 CLI。压缩包内附个人服务。解压并进入 `timeagent/` 后，Codex 使用 `node scripts/bootstrap.mjs --agent codex`，OpenClaw 使用 `node scripts/bootstrap.mjs --agent openclaw`。每位用户在自己的设备或服务器上保存日程，需要同步 iCloud 时再连接自己的账户。
+需要 Node.js 22.16 或以上版本、npm 和对应 Agent 的 CLI。压缩包内附个人服务。解压并进入 `timeskill/` 后，Codex 使用 `node scripts/bootstrap.mjs --agent codex`，OpenClaw 使用 `node scripts/bootstrap.mjs --agent openclaw`。每位用户在自己的设备或服务器上保存日程，需要同步 iCloud 时再连接自己的账户。
 
-[下载最新版 Skill](https://github.com/lyf-workshop/TimeAgent/releases/latest/download/timeagent-skill.zip) · [查看版本与校验文件](https://github.com/lyf-workshop/TimeAgent/releases/latest)
+[下载最新版 Skill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [查看版本与校验文件](https://github.com/lyf-workshop/TimeSkill/releases/latest)
 
 [安装个人工作台](docs/guides/installation.md) · [参赛演示分镜](docs/competition/recording.md) · [构建与部署](docs/engineering/deployment.md) · [项目目录](#项目目录)
 
@@ -31,7 +31,7 @@ npm start
 
 已接入 Codex 或 OpenClaw 时，对它说「打开我的工作台」，浏览器会进入同一份个人数据的首页。说「打开我的日历」可以直达日历。在本机项目目录使用 `npm run connect -- --open-workbench` 也能进入首页。个人服务在另一台电脑或容器时，可从浏览器所在的电脑建立到原工作区的连接。[按部署位置打开工作台](docs/guides/installation.md#workbench-location)
 
-打开 [TimeAgent 工作台](http://127.0.0.1:4310/)，可以在日程和待办旁看到「交给 Agent」。本机 Node 服务能连接模型时，试着输入“明天下午三点到四点，在材料楼 302 安排材料实验组会”。先核对模型识别的标题、地点和起止时间，再确认写入；回到日历和执行记录核对结果。首页使用北京时间。
+打开 [TimeSkill 工作台](http://127.0.0.1:4310/)，可以在日程和待办旁看到「交给 Agent」。本机 Node 服务能连接模型时，试着输入“明天下午三点到四点，在材料楼 302 安排材料实验组会”。先核对模型识别的标题、地点和起止时间，再确认写入；回到日历和执行记录核对结果。首页使用北京时间。
 
 参赛示例、自己的浏览器日历和已解锁的个人工作台使用同一套界面，各自保存数据。纯静态站可以展开「真实工作流」查看一次已保存的 OpenClaw 实测，依次查看原指令、工具参数和从日历读回的结果。需要运行其他校园场景时，可从侧栏进入「Skill 体验」。
 
@@ -43,9 +43,9 @@ npm start
 
 ## 从体验走到个人使用
 
-用户可以在 OpenClaw 的对话里直接附上 ICS 文件，说“导入到我的 TimeAgent 日历，导完查一下当天的安排”。一次真实测试将附件中的两项实验安排写入了独立个人工作区，随后由 OpenClaw 查询读回。参赛首页可回放另一场从组会通知到日历写入的实测。[导入证据](src/timeagent-web/evidence/openclaw-import.json) · [示例 ICS](src/timeagent-web/evidence/study-week.ics)
+用户可以在 OpenClaw 的对话里直接附上 ICS 文件，说“导入到我的 TimeSkill 日历，导完查一下当天的安排”。一次真实测试将附件中的两项实验安排写入了独立个人工作区，随后由 OpenClaw 查询读回。参赛首页可回放另一场从组会通知到日历写入的实测。[导入证据](src/timeagent-web/evidence/openclaw-import.json) · [示例 ICS](src/timeagent-web/evidence/study-week.ics)
 
-第一次可以把 `timeagent-skill.zip` 交给自己的 Agent，说「安装这个 Skill，然后打开我的工作台」。包内附带个人服务。以后在同一个人 Agent 的私聊里说「打开我的工作台」即可，本机、服务器和容器部署共用这个入口。[按部署位置打开工作台](docs/guides/installation.md#workbench-location)
+第一次可以把 `timeskill.zip` 交给自己的 Agent，说「安装这个 Skill，然后打开我的工作台」。包内附带个人服务。以后在同一个人 Agent 的私聊里说「打开我的工作台」即可，本机、服务器和容器部署共用这个入口。[按部署位置打开工作台](docs/guides/installation.md#workbench-location)
 
 - **只想把课表放进手机**可直接打开网站的「课表导入」页，选择 PDF，核对后下载手机日历文件（.ics），在自己的日历中导入。这个流程只需浏览器。[按设备导入](docs/guides/onboarding.md#导入课表和连接手机日历)
 - **首次连接自己的 Agent**请打开「安装 Skill → 快速开始」，将首次使用指令发给本机的 Codex 或 OpenClaw。网页编辑和 Agent 的工具调用共用同一本机 SQLite 工作区。此前保存在公开站浏览器中的日程，可导出 ICS 后在个人日历中导入。电脑需有 Node.js 22.16+ 和能执行本机命令的客户端。[安装与授权](docs/guides/installation.md)
@@ -64,7 +64,7 @@ npm run qoder:build
 npm run release:pack
 ```
 
-要交比赛，直接运行 `npm run release:pack`，取 `output/release/TimeAgent-Qoder-Sites.zip`。同目录另有个人服务源码包、Skill 包和校验文件。要预览可直接上传的目录，运行 `npm run qoder:build`，使用命令打印的 `site` 路径。公开站可演示工作流、浏览源码和下载 Skill，个人 API 运行在用户自己的 Node 实例中。[部署步骤](docs/engineering/deployment.md) · [TimeAgent 验收与复测](docs/competition/acceptance.md)
+要交比赛，直接运行 `npm run release:pack`，取 `output/release/TimeSkill-Qoder-Sites.zip`。同目录另有个人服务源码包、Skill 包和校验文件。要预览可直接上传的目录，运行 `npm run qoder:build`，使用命令打印的 `site` 路径。公开站可演示工作流、浏览源码和下载 Skill，个人 API 运行在用户自己的 Node 实例中。[部署步骤](docs/engineering/deployment.md) · [TimeSkill 验收与复测](docs/competition/acceptance.md)
 
 ## 项目目录
 
@@ -73,7 +73,7 @@ npm run release:pack
 | `src/timeagent-web/` | 主工作台。页面在 `pages/`，复用界面在 `components/`，样式在 `styles/`，演示视频和调用回执在 `media/`、`evidence/` |
 | `src/server/`、`src/shared/` | Node 个人服务与 SQLite 工作区；前后端共用的日程、任务、ICS 和排程逻辑 |
 | `src/qoder-demo/`、`public/` | 静态课表导入工具；旧版工作台及示例课表 |
-| `.agents/skills/` | Agent 发现和安装 Skill 的源码目录，主 Skill 在 `timeagent/` |
+| `.agents/skills/` | Agent 发现和安装 Skill 的源码目录，主 Skill 在 `timeskill/` |
 | `scripts/` | 连接个人服务、安装 Skill 和 MCP 的命令入口。发布实现在 `release/`，浏览器和 OpenClaw 验证在 `verify/` |
 | `test/` | 按 Agent、日历、接入、规划、工作台分组的自动化测试，共用样本在 `fixtures/` |
 | `docs/` | 安装与使用在 `guides/`，架构、部署及测试在 `engineering/`，参赛分镜与验收在 `competition/` |

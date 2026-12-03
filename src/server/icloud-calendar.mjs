@@ -659,7 +659,7 @@ async function writeOrdinary(client, calendar, name, args, window) {
   if (creating) {
     document = new ICAL.Component('vcalendar');
     document.addPropertyWithValue('version', '2.0');
-    document.addPropertyWithValue('prodid', '-//TimeAgent//Calendar//EN');
+    document.addPropertyWithValue('prodid', '-//TimeSkill//Calendar//EN');
     event = new ICAL.Event();
     event.uid = uid;
     document.addSubcomponent(event.component);

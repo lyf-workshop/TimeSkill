@@ -287,7 +287,7 @@ function lockedWorkspace() {
   const instructions = !isLocalWorkbenchAddress(location)
     ? `<p>在运行这个工作台的服务器终端执行下方命令，然后在自己的浏览器打开生成的 60 秒解锁链接。</p>${command('npm run workbench:host -- --login-link')}
       <p>工作台由他人部署时，请向管理员索取自己的访问方式。</p><details><summary>使用工作台密钥解锁</summary>${unlockForm}</details>`
-    : `<p>对已接入的 Agent 说「打开我的个人工作台${ui.page === 'calendar' ? '日历' : '首页'}」，或在部署 TimeAgent 的本机终端复制密钥后解锁。</p>${command('npm run connect -- --copy-workbench-key')}${unlockForm}`;
+    : `<p>对已接入的 Agent 说「打开我的个人工作台${ui.page === 'calendar' ? '日历' : '首页'}」，或在部署 TimeSkill 的本机终端复制密钥后解锁。</p>${command('npm run connect -- --copy-workbench-key')}${unlockForm}`;
   return `<div class="panel lock-panel">${ico('shield', 28)}<h2>解锁个人工作区</h2>${instructions}<p><a class="text-link" href="./?workspace=browser#home">先用浏览器工作台</a> · <a class="text-link" href="#install">安装指南</a></p></div>`;
 }
 let browserCalendar;
@@ -325,7 +325,7 @@ function render() {
   const primaryPages = ['home', 'calendar', 'tasks'];
   shell.innerHTML = `<div class="layout ${ui.menu ? 'nav-open' : ''}">
     <aside class="sidebar" id="workspace-nav">
-      <div class="brand-row"><a href="#home" class="brand" aria-label="TimeAgent 工作台"><img src="./icon.svg" alt="" width="35" height="35"><strong>TimeAgent</strong></a>
+      <div class="brand-row"><a href="#home" class="brand" aria-label="TimeSkill 工作台"><img src="./icon.svg" alt="" width="35" height="35"><strong>TimeSkill</strong></a>
         ${iconBtn('menu', '关闭菜单', 'close', 'data-drawer-close')}</div>
       <div class="nav-label">工作空间</div><nav aria-label="工作空间">${nav(['home', 'calendar', 'tasks', 'rules', 'customize'])}</nav>
       <div class="nav-label">Agent 工具</div><nav aria-label="Agent 工具">${nav(['playground', 'install', 'audit'])}</nav>
@@ -356,7 +356,7 @@ function render() {
   }
   mountCalendar();
   const tabTitle = home && browserOnly ? '我的浏览器工作台' : home && personal ? '个人工作台' : page.title;
-  document.title = `${tabTitle} · TimeAgent`;
+  document.title = `${tabTitle} · TimeSkill`;
 }
 function headActions() {
   if (ui.page === 'home') {
@@ -620,7 +620,7 @@ async function onAction(btn) {
       break;
     case 'export': {
       const r = await perform('export_ics', {});
-      download(r.text, 'timeagent.ics', 'text/calendar;charset=utf-8');
+      download(r.text, 'timeskill.ics', 'text/calendar;charset=utf-8');
       render();
       toast('日历已导出');
       break;
@@ -721,7 +721,7 @@ async function onAction(btn) {
     case 'test-guide':
       modal(
         '测试 Agent 连接',
-        `<p>在已完成安装的个人项目中用 Agent 查询本周课表，然后打开个人工作台查看执行记录。手工配置的客户端也可在已设定访问令牌的终端执行只读探测。</p>${command('node scripts/skill-client.mjs list_tools')}<p class="hint">能列出 TimeAgent 工具表示服务接受了该客户端的令牌。</p>`
+        `<p>在已完成安装的个人项目中用 Agent 查询本周课表，然后打开个人工作台查看执行记录。手工配置的客户端也可在已设定访问令牌的终端执行只读探测。</p>${command('node scripts/skill-client.mjs list_tools')}<p class="hint">能列出 TimeSkill 工具表示服务接受了该客户端的令牌。</p>`
       );
       break;
   }
@@ -795,7 +795,7 @@ async function submit(form, submitter) {
       scoped = tools.filter((t) => t.name?.startsWith('timeagent_'));
     modal(
       '授权连接测试',
-      `<p>服务已接受凭据。该客户端可调用 ${scoped.length} 个 TimeAgent 工具。</p>${scoped.length ? '' : '<p class="hint">请在个人服务中为客户端分配需要的 TimeAgent 工具权限。</p>'}<details class="result-json"><summary>完整工具发现响应</summary><pre>${json(payload)}</pre></details>`
+      `<p>服务已接受凭据。该客户端可调用 ${scoped.length} 个 TimeSkill 工具。</p>${scoped.length ? '' : '<p class="hint">请在个人服务中为客户端分配需要的 TimeSkill 工具权限。</p>'}<details class="result-json"><summary>完整工具发现响应</summary><pre>${json(payload)}</pre></details>`
     );
     return;
   }

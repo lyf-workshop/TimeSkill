@@ -13,7 +13,7 @@ description: 首次使用时在浏览器打开个人工作台，初始化或修�
 
 明确浏览器和个人服务在同一台设备时传 `browserLocation:"same-device"`，其余情况沿用 `auto`。服务可使用已配置的 HTTPS 地址，或自动创建临时入口。首次安装完整项目时先接通当前客户端，再继续原来的打开请求。只想在浏览器独立记事时可进入站点的 `?workspace=browser#home`，该工作台的数据保存在当前浏览器。
 
-- 使用已安装技能的 `references/local-install.json` 中的 `projectRoot` 或用户已有项目。核对目录内有 `package.json`、锁文件与 `scripts/lifepilot-connect.mjs`。发布的 timeagent-skill.zip 自带个人服务。确认是全新安装时，按 timeagent 技能的首次使用说明从包内启动。保留原工作区及其数据目录。
+- 使用已安装技能的 `references/local-install.json` 中的 `projectRoot` 或用户已有项目。核对目录内有 `package.json`、锁文件与 `scripts/lifepilot-connect.mjs`。发布的 timeskill.zip 自带个人服务。确认是全新安装时，按 timeskill 技能的首次使用说明从包内启动。保留原工作区及其数据目录。
 - 已注册的 MCP 可以直接使用。首次安装时检查 Node.js 22.16 或更高版本，在缺少依赖时运行 `npm ci`，然后在完整项目目录运行 `node scripts/lifepilot-connect.mjs --agent codex --json`。当前会话在 OpenClaw 则使用 `--agent openclaw`。安装器启动私人服务、保存客户端自身的授权并安装技能；用户无需手动填写地址或令牌。便携客户端可加 `--cli <现有客户端入口>`。显式安装到某个已有工作区可加 `--workspace <目录>`。
 
 ## 选择一次，继续原来的请求
@@ -28,7 +28,7 @@ description: 首次使用时在浏览器打开个人工作台，初始化或修�
 
 上面的选择命令均接在 `node scripts/lifepilot-connect.mjs` 后。首次连接 iPhone 自带日历执行 `--calendar icloud --open --wait --json`，Google 日历执行 `--calendar google --open --json`。Apple 引导优先打开本机浏览器授权页，无须先解锁工作台；按返回结果使用本机链接或终端后备路径。`needs-terminal` 时让用户在自己的终端执行返回的命令。Apple 需要账户邮箱和 App 专用密码，有多个日历时用户选一次。Google 当前需要已获日历授权的 OAuth 凭据。让用户在本机窗口输入凭据。明确更换 Apple 账户或日历才用 `--reconnect`。使用 --wait 时让当前命令在后台等待页面完成，返回 connected 后继续原请求。浏览器选「这次先跳过」返回 skipped，保留默认设置，按本机记录继续并说明数据范围。超时或终端后备时用 --status 核对结果。明确从本地或其他默认项改选时，授权完成后对所选来源执行 `--set-default`。
 
-授权或选本地完成后，在本次会话继续原请求，按原问题给出实际结果。当前会话还看不到刚注册的 MCP 时，在相同项目目录运行 `node scripts/lifepilot-connected-mcp.mjs --client codex --call list_tools`，再用同一入口调用具体工具。OpenClaw 用 `--client openclaw`。参数以 `--stdin` 传入 JSON，写入按工具要求带唯一 `--request-id`。执行和核验遵循 timeagent 技能。
+授权或选本地完成后，在本次会话继续原请求，按原问题给出实际结果。当前会话还看不到刚注册的 MCP 时，在相同项目目录运行 `node scripts/lifepilot-connected-mcp.mjs --client codex --call list_tools`，再用同一入口调用具体工具。OpenClaw 用 `--client openclaw`。参数以 `--stdin` 传入 JSON，写入按工具要求带唯一 `--request-id`。执行和核验遵循 timeskill 技能。
 
 用户明确要求汇总同一 Apple 账户中全部 iCloud 日历时，在已有授权的项目目录运行 `node scripts/lifepilot-connect.mjs --calendar icloud --all --set-default --client openclaw --json`（Codex 用 `--client codex`）。首次授权也可在选择列表中点「全部日历」。`connected` 的 `calendarsSynced` 是本次成功读取的日历数，`eventsSynced` 是同步窗口内的日程数。汇总范围用于读取，向 Apple 发布时需明确具体可写日历。
 

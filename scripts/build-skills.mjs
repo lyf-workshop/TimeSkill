@@ -2,9 +2,9 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { skillCatalog } from '../src/server/skill-catalog.mjs';
 
 for (const skill of skillCatalog) {
-  // TimeAgent has a versioned, hand-authored workflow; its HTTP transport stays shared.
-  if (skill.id === 'timeagent') {
-    const scriptDir = new URL('../.agents/skills/timeagent/scripts/', import.meta.url);
+  // TimeSkill has a versioned, hand-authored workflow; its HTTP transport stays shared.
+  if (skill.id === 'timeskill') {
+    const scriptDir = new URL('../.agents/skills/timeskill/scripts/', import.meta.url);
     await mkdir(scriptDir, { recursive: true });
     await copyFile(new URL('./skill-client.mjs', import.meta.url), new URL('lifepilot.mjs', scriptDir));
     continue;

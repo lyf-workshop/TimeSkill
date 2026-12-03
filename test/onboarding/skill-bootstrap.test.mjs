@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { bootstrap, preparePersonalRuntime } from '../../.agents/skills/timeagent/scripts/bootstrap.mjs';
+import { bootstrap, preparePersonalRuntime } from '../../.agents/skills/timeskill/scripts/bootstrap.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'timeagent-bootstrap-'));
@@ -61,4 +61,27 @@ test('an existing MCP connection or installation receipt cannot be replaced by a
   await writeFile(join(target, 'personal-note'), 'original');
   await assert.rejects(preparePersonalRuntime(options), /已存在/);
   assert.equal(await readFile(join(target, 'personal-note'), 'utf8'), 'original');
+});
+
+test('renamed Skill installs alongside an existing runtime and preserves its workspace and local skill edits', async t => {
+  const options = await fixture(t);
+  const { root, source, target } = options;
+  const skillRoot = join(root, 'skills');
+  await writeFile(join(source, 'scripts', 'lifepilot-connect.mjs'), 'console.log(' + JSON.stringify(JSON.stringify({ skillDirectory: skillRoot })) + ')');
+  await preparePersonalRuntime({ ...options, install: stage => mkdir(join(stage, 'node_modules')) });
+  await mkdir(join(target, 'data', 'onboarding'), { recursive: true });
+  await writeFile(join(target, 'data', 'onboarding', 'workspace.sqlite'), 'original workspace');
+  await writeFile(join(target, 'data', 'onboarding', 'settings.json'), '{}');
+  await mkdir(join(skillRoot, 'timeagent', 'references'), { recursive: true });
+  await writeFile(join(skillRoot, 'timeagent', 'references', 'local-install.json'), JSON.stringify({ projectRoot: target }));
+  await writeFile(join(skillRoot, 'timeagent', 'SKILL.md'), 'user edits');
+  await cp(new URL('../../.agents/skills/timeskill/', import.meta.url), join(source, '.agents', 'skills', 'timeskill'), {recursive:true});
+  await cp(new URL('../../scripts/lifepilot-install-skills.mjs', import.meta.url), join(source, 'scripts', 'lifepilot-install-skills.mjs'));
+  const cli = join(root, 'cli.mjs');
+  await writeFile(cli, 'console.log("[]");');
+  for (let i = 0; i < 2; i++) assert.equal((await bootstrap({ ...options, agent:'codex', cli })).projectRoot, target);
+  assert.match(await readFile(join(skillRoot, 'timeskill', 'SKILL.md'), 'utf8'), /^name: timeskill$/m);
+  assert.equal(JSON.parse(await readFile(join(skillRoot, 'timeskill', 'references', 'local-install.json'))).projectRoot, target);
+  assert.equal(await readFile(join(skillRoot, 'timeagent', 'SKILL.md'), 'utf8'), 'user edits');
+  assert.equal(await readFile(join(target, 'data', 'onboarding', 'workspace.sqlite'), 'utf8'), 'original workspace');
 });

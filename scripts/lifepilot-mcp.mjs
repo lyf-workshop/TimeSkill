@@ -16,7 +16,7 @@ async function answer(message) {
   switch (message.method) {
     case 'initialize': {
       const requested = message.params?.protocolVersion;
-      return { protocolVersion: versions.includes(requested) ? requested : versions[0], capabilities: { tools: {} }, serverInfo: { name: 'lifepilot', version: '0.2.0' } };
+      return { protocolVersion: versions.includes(requested) ? requested : versions[0], capabilities: { tools: {} }, serverInfo: { name: 'lifepilot', version: '0.2.1' } };
     }
     case 'ping': return {};
     case 'tools/list': {

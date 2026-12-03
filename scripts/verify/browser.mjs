@@ -601,9 +601,11 @@ async function sandboxChecks() {
   assert(!(await snapshot(page)).events.some((e) => e.id === newEvent.id));
   await goto(page, 'install');
   await page.locator('a[download]').first().waitFor();
+  assert.equal(await page.locator('.brand strong').innerText(), 'TimeSkill');
+  assert((await page.title()).includes('TimeSkill'));
   for (const href of [
-    './downloads/timeagent-skill.zip',
-    './downloads/timeagent-source.zip',
+    './downloads/timeskill.zip',
+    './downloads/timeskill-source.zip',
     './guide/installation.md',
     './guide/tools.md',
     './evidence/agent.json',
@@ -616,7 +618,7 @@ async function sandboxChecks() {
   await page.locator('[data-act=platform][data-id=quick]').click();
   const prompts = await page.locator('.agent-guide [data-act=copy]').evaluateAll(buttons => buttons.map(button => button.dataset.text));
   const localHost = ['localhost','127.0.0.1','[::1]'].includes(base.hostname);
-  const sourceArchive = new URL('./downloads/timeagent-skill.zip', base).href;
+  const sourceArchive = new URL('./downloads/timeskill.zip', base).href;
   assert.equal(prompts[0].includes(sourceArchive), !localHost);
   if (localHost) assert(prompts[0].includes('我提供的 Skill 安装包'));
   assert(prompts[0].includes('打开我的工作台') && prompts[0].includes('沿用已有的个人工作区'));
@@ -741,7 +743,7 @@ async function privateChecks() {
       await enterBrowserWorkbench(bookmarkPage);
       assert.equal(await bookmarkPage.locator('.dash-agenda [data-act=event]').count(),0);
       await bookmarkPage.getByRole('button',{name:'打开工作台',exact:true}).click();
-      await bookmarkPage.getByRole('dialog').getByRole('link',{name:/打开 Agent 工作台/}).click();
+      await bookmarkPage.getByRole('dialog').getByRole('link',{name:/打开个人工作台/}).click();
       await bookmarkPage.locator('.dash-agenda').getByText('外部 API 同步验收',{exact:true}).waitFor();
       assert.equal(bookmarkPage.url(),launched.url);
       report.push('Agent 的一次性授权在新浏览器打开共享工作台首页，地址已清理且刷新和再次打开书签都能看到 MCP 写入的日程');

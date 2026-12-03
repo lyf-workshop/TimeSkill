@@ -40,7 +40,7 @@ function sceneConsole(last, scene) {
     </details></li>`;
   }).join('');
   return `<section class="console-panel"><div class="console-heading"><h2>${ico('terminal', 16)} Agent 执行过程</h2>${action('real-trace', '实测记录', 'history', 'small console-evidence')}</div>
-    <div class="console-body"><div class="console-caption"><span>[Skill]</span> TimeAgent / ${esc(scene.id)}</div>
+    <div class="console-body"><div class="console-caption"><span>[Skill]</span> TimeSkill / ${esc(scene.id)}</div>
     ${last ? `<div class="console-line"><span>›</span> ${esc(scene.title)}</div><ol class="trace">${rows}</ol><div class="console-summary">↳ ${trace.length} 次调用 · ${last.diff.length} 条数据变化</div>` : `<p class="console-ready"><span>›</span> 等待运行「${esc(scene.title)}」<i aria-hidden="true"></i></p>`}</div></section>`;
 }
 export function playPage(state, ui) {
