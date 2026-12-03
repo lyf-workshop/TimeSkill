@@ -1,0 +1,20 @@
+---
+name: daily-briefing
+description: "Use LifePilot for 每日简报. 回应“今天有哪些要紧事”，汇总当天日程、待办、风险与目标进展。"
+---
+
+# LifePilot 每日简报
+
+个人工作台日历支持直接记事、查课表与排程，Agent 与网页共用数据。查这本日历的安排、课程和可排时段时，在相应 timeagent 工具中传 `calendarScope:"workspace"`，说明依据工作台记录。用户说“打开工作台”或“打开网页日历”时，在用户与 Agent 的私聊中通过当前 MCP 调用 `open_workbench` 并原样返回其私密登录链接，日历传 `page:"calendar"`。浏览器与服务明确同机时可传 `browserLocation:"same-device"`，其他情况用默认位置。详见 timeagent 的打开工作台流程。需要查本人实际行程时，用 `calendarScope:"personal"`，并可静默运行 `node scripts/lifepilot-connect.mjs --calendar auto --status --json` 核验已有来源；OpenClaw 加 `--client openclaw`。可从本技能 `references/local-install.json` 的 `projectRoot` 定位项目。缺少外部连接时，工作台继续可用。根据 coverage 说明数据范围，明确要求核对或写入手机日历时再引导授权。 以用户时区说明日期，优先展示最近的安排、截止日期与需要用户决定的问题。
+
+## 调用
+
+通过首次引导接入后，优先调用 LifePilot MCP 中的同名工具。OpenClaw 使用 `lifepilot__<工具名>`。
+
+独立运行下方脚本时，在能访问 LifePilot 实例的进程中注入 `LIFEPILOT_SKILL_TOKEN`。默认访问 `http://127.0.0.1:4310`，可通过 `LIFEPILOT_URL` 选择端口。
+
+从本技能目录运行 `node scripts/lifepilot.mjs list_tools`，读取当前授权的参数和可写状态。此技能涉及 `get_briefing`、`get_agenda`、`list_notices`。结构化参数通过 `--stdin` 提交。解析文件时通过 `--file` 传入用户提供的路径，可用 `--kind schedule` 或 `--kind notice` 指定用途。
+
+写入使用 `--request-id` 携带唯一请求号。传输未返回时使用同一请求号和参数查回原提案。`pending` 表示待用户确认，使用 `get_proposal_status` 查询状态。外部写入的撤销由工作台执行。请依据实际工具返回说明结果。
+
+常驻提醒和外部同步由 LifePilot 服务运行。服务不可用或凭据权限不足时，说明具体阻塞。

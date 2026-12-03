@@ -1,0 +1,10 @@
+node_modules
+.env
+.env.*
+!.env.example
+.git
+data
+output
+tmp
+**/references/local-install.json
+.playwright-cli

@@ -1,0 +1,40 @@
+{
+  "name": "lifepilot",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node src/server/index.mjs",
+    "dev": "node --watch src/server/index.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "qoder:build": "node scripts/release/build-site.mjs",
+    "release:pack": "node scripts/release/package.mjs",
+    "connect": "node scripts/lifepilot-connect.mjs",
+    "workbench:host": "node scripts/workbench-host.mjs",
+    "calendar:import": "node scripts/lifepilot-import-icloud.mjs",
+    "skills:build": "node scripts/build-skills.mjs",
+    "mcp": "node scripts/lifepilot-mcp.mjs",
+    "test:browser": "node scripts/verify/browser.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.96",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@napi-rs/canvas": "1.2.1",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "ai": "7.0.183",
+    "ajv": "8.20.0",
+    "fullcalendar": "6.1.22",
+    "ical.js": "2.2.1",
+    "image-size": "2.2.0",
+    "pdfjs-dist": "6.5.438",
+    "saxes": "6.0.0",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

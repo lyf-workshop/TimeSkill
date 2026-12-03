@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f7f8fc">
+    <meta name="description" content="LifePilot私人 AI 助理的工作台，用于规划日程、执行任务和管理个人记忆。">
+    <title>LifePilot · 私人 AI 助理</title>
+    <link rel="icon" href="/orbit.webp" type="image/webp">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">跳到工作区</a>
+    <div id="app" class="app-shell" aria-busy="true">
+      <p class="loading-app" role="status">正在加载LifePilot工作台…</p>
+    </div>
+    <dialog id="form-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

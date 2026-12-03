@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="same-origin" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#233e83" />
+    <meta name="timeagent-mode" content="sandbox" />
+    <script type="module" async fetchpriority="high" src="./workbench-launch.mjs"></script>
+    <meta
+      name="description"
+      content="TimeAgent 大学生日程工作台。体验外部 Agent 调用 Skill 规划课业、更新日历和处理临时通知。"
+    />
+    <title>TimeAgent · 时间工作台</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles/timeagent.css" />
+    <link rel="stylesheet" href="./styles/dashboard.css" />
+    <link rel="stylesheet" href="./styles/workflow-replay.css" />
+    <link rel="stylesheet" href="./styles/workspace-agent.css" />
+    <link rel="stylesheet" href="./styles/planning-pages.css" />
+    <link rel="stylesheet" href="./styles/agent-pages.css" />
+    <link rel="stylesheet" href="./styles/personalization.css" />
+    <link rel="stylesheet" href="./styles/rules.css" />
+    <script defer src="./vendor/fullcalendar/index.global.min.js"></script>
+    <script defer src="./vendor/fullcalendar/zh-cn.global.min.js"></script>
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <a href="#content" class="skip">跳到主内容</a>
+    <div id="shell"></div>
+    <dialog id="dialog" aria-labelledby="modal-title"></dialog>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <noscript>请启用 JavaScript 以计算日程和使用 Skill Playground。</noscript>
+  </body>
+</html>

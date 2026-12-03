@@ -1,0 +1,23 @@
+:root { color-scheme:light dark; font:16px/1.55 "Inter","Segoe UI","Microsoft YaHei",sans-serif; --surface:#fff; --base:#f5f6f3; --ink:#172723; --soft:#58675f; --line:#cad2ca; --accent:#24634b; --on-accent:#fff; }
+@media(prefers-color-scheme:dark) { :root { --surface:#202723; --base:#171d19; --ink:#e5ece5; --soft:#b2bfb6; --line:#4a574f; --accent:#a3dcb8; --on-accent:#12271d; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--base); color:var(--ink); padding:clamp(16px,7vh,72px) 16px 24px; }
+main { max-width:496px; margin:auto; padding:clamp(22px,5vw,42px); border:1px solid var(--line); border-radius:20px; background:var(--surface); }
+.brand { display:flex; gap:10px; align-items:center; font-weight:700; }
+.mark { display:grid; place-items:center; width:29px; height:29px; color:var(--on-accent); background:var(--accent); border-radius:8px; }
+h1 { margin:29px 0 6px; font-size:clamp(26px,5vw,34px); line-height:1.25; }
+p { margin:10px 0 18px; color:var(--soft); }
+.help { margin:22px 0 18px; padding:12px 14px; border-left:3px solid var(--line); font-size:.92rem; }
+a,.text-button { color:var(--accent); text-underline-offset:3px; }
+form>label,legend { display:block; font-weight:650; margin-bottom:6px; }
+input:not([type=radio]) { display:block; width:100%; min-height:44px; margin-bottom:16px; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:inherit; font:inherit; }
+button { font:inherit; cursor:pointer; }
+.primary { width:100%; margin:5px 0; min-height:46px; border:0; border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:650; }
+.help-link,.text-button { display:block; margin:14px auto 0; text-align:center; font-size:.92rem; }
+.text-button { background:transparent; border:0; padding:6px; text-decoration:underline; }
+[disabled] { opacity:.65; cursor:wait; }
+[hidden] { display:none!important; }
+fieldset { min-width:0; margin:22px 0 14px; padding:0; border:0; }
+#choices label { display:flex; align-items:center; gap:10px; padding:10px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+input[type=radio] { accent-color:var(--accent); height:18px; width:18px; }
+#message:not(:empty) { margin:14px 0; font-weight:550; }

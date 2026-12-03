@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>连接 Apple 日历 · TimeAgent</title>
+  <link rel="stylesheet" href="./calendar.css">
+  <script type="module" src="./calendar.mjs"></script>
+</head>
+<body>
+  <main>
+    <div class="brand"><span aria-hidden="true" class="mark">T</span>TimeAgent</div>
+    <h1>连接 Apple 日历</h1>
+    <p id="intro">正在检查本机连接…</p>
+    <div id="message" role="status" aria-live="polite"></div>
+    <section id="saved" hidden>
+      <button type="button" id="reuse" class="primary">使用已保存的 Apple 账户</button>
+      <button type="button" id="switch" class="text-button">使用其他 Apple 账户</button>
+    </section>
+    <form id="credentials" hidden method="post" action="/calendar-connect/">
+      <p class="help">在 Apple 账户的「登录和安全 → App 专用密码」中生成一个密码。<a href="https://account.apple.com/" target="_blank" rel="noopener noreferrer">打开 Apple 账户 ↗</a></p>
+      <label for="email">Apple 账户邮箱</label>
+      <input id="email" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="name@example.com">
+      <label for="password">App 专用密码</label>
+      <input id="password" type="password" required autocomplete="off" spellcheck="false" maxlength="254">
+      <button type="submit" class="primary">验证并连接</button>
+      <a class="help-link" href="https://support.apple.com/zh-cn/102654" target="_blank" rel="noopener noreferrer">如何生成 App 专用密码？</a>
+    </form>
+    <form id="selection" hidden>
+      <fieldset><legend>选择常用日历</legend><div id="choices"></div></fieldset>
+      <button type="submit" class="primary">连接所选日历</button>
+      <button type="button" id="back" class="text-button">重新读取日历</button>
+    </form>
+    <button type="button" id="skip" class="text-button" hidden>这次先跳过</button>
+    <p id="completion" hidden>可以关闭此页，Agent 可继续处理刚才的请求。</p>
+    <p id="locked" hidden><a href="/classic/#integrations">打开个人工作台</a></p>
+  </main>
+</body>
+</html>

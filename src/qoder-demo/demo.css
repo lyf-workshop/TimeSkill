@@ -1,0 +1,170 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f7fc;
+  --surface: #fff;
+  --ink: #211f39;
+  --muted: #616077;
+  --line: #e3e2ee;
+  --accent: #5b4bcc;
+  font:
+    16px/1.6 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #181723;
+  --surface: #211f31;
+  --ink: #f0eefa;
+  --muted: #beb9ce;
+  --line: #3b384d;
+  --accent: #baabff;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header,
+main {
+  max-width: 760px;
+  margin: auto;
+  padding: 24px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+header a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+header a:first-child {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+a {
+  color: var(--accent);
+  font-weight: 600;
+}
+h1 {
+  font-size: clamp(1.8rem, 5vw, 2.5rem);
+  letter-spacing: -0.04em;
+  margin: 28px 0 8px;
+}
+p,
+small {
+  color: var(--muted);
+}
+section {
+  padding: clamp(16px, 4vw, 30px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+form,
+label {
+  display: grid;
+  gap: 7px;
+}
+form {
+  gap: 14px;
+}
+small {
+  display: block;
+  font-weight: 400;
+}
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+input:not([type='checkbox']),
+select {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px;
+  min-width: 0;
+}
+button {
+  background: #6251d9;
+  color: white;
+  border: 1px solid transparent;
+  padding: 9px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  justify-self: start;
+}
+.secondary {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+button:disabled {
+  opacity: 0.55;
+}
+.buttons,
+.demo-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.demo-fields > * {
+  flex: 1;
+  min-width: 115px;
+}
+fieldset,
+details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+}
+fieldset {
+  min-width: 0;
+}
+fieldset legend label {
+  display: inline-flex;
+  align-items: center;
+}
+summary {
+  cursor: pointer;
+}
+h2 {
+  margin: 4px 0 0;
+}
+#confirm-form > [id='import-review'] {
+  margin: 0;
+}
+#import-status {
+  color: var(--accent);
+}
+#import-status[data-error] {
+  color: #bc4a3f;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none !important;
+}
+
+main {
+  overflow-wrap: anywhere;
+}
+#code {
+  max-height: 70vh;
+  overflow: auto;
+}

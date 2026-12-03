@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="timeagent-mode" content="sandbox" />
+    <title>课表导入 · TimeAgent</title>
+    <link rel="icon" href="../icon.svg" />
+    <link rel="stylesheet" href="./demo.css" />
+    <script type="module" src="./demo.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <a href="../#home"><img src="../icon.svg" width="30" height="30" alt="" />TimeAgent 工作台</a
+      ><a href="../#calendar">返回日历 ↗</a>
+    </header>
+    <main>
+      <h1>导入学期课表</h1>
+      <p>选择教务系统导出的 PDF，核对教学周和节次。你可以把课程添加到工作台，也可以下载到自己的日历。</p>
+      <section>
+        <form id="read-form">
+          <label for="pdf-file">课表 PDF <small>支持文字层，最多 20 页、8 MiB。文件在此浏览器解析。</small></label>
+          <input id="pdf-file" name="pdf" type="file" accept="application/pdf,.pdf" required />
+          <div class="buttons">
+            <button type="submit" disabled>读取课表</button
+            ><button id="try-sample" type="button" class="secondary" disabled>试用示例 PDF</button>
+          </div>
+        </form>
+        <p id="import-status" role="status"></p>
+        <form id="confirm-form" hidden>
+          <h2>核对导入内容</h2>
+          <p id="import-review"></p>
+          <div class="demo-fields">
+            <label>第一教学周周一<input id="first-day" type="date" required /></label>
+            <label>学期周数<input id="term-weeks" type="number" min="1" max="52" required /></label>
+          </div>
+          <details>
+            <summary>核对节次时间</summary>
+            <div id="period-times"></div>
+          </details>
+          <div id="course-review"></div>
+          <div class="buttons">
+            <button type="submit" value="workspace">导入工作台日历</button>
+            <button type="submit" value="apple" class="secondary">下载手机日历文件（.ics）</button>
+          </div>
+          <details>
+            <summary>怎样把文件导入手机日历？</summary>
+            <p>iPhone 可以在系统「邮件」中打开收到的 .ics 附件并导入；Mac 可以在「日历」中选择「文件 → 导入」。<a href="https://support.apple.com/zh-cn/guide/iphone/-ipha0d932e96/ios" target="_blank" rel="noopener">iPhone 指南</a> · <a href="https://support.apple.com/zh-cn/guide/calendar/-icl1023/mac" target="_blank" rel="noopener">Mac 指南</a></p>
+            <p>安卓使用 Google 日历时，在电脑打开 Google 日历，进入「设置 → 导入和导出」，选择文件和目标日历。手机登录同一账号并启用同步后即可查看。<a href="https://support.google.com/calendar/answer/37118?hl=zh-Hans" target="_blank" rel="noopener">Google 日历指南</a></p>
+            <p>文件包含本次导出的课程。TimeAgent 无需访问你的账户；后续调课可在自己的日历修改。</p>
+          </details>
+        </form>
+        <div id="outcome" hidden>
+          <div class="buttons"><a href="../#calendar">查看日历 →</a><a href="../#tasks">查看任务计划 →</a></div>
+          <details>
+            <summary>查看工具返回值</summary>
+            <pre id="saved-detail"></pre>
+          </details>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

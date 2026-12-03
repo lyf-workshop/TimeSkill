@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+output/
+tmp/
+.playwright-cli/
+**/references/local-install.json
+*.qoder.site
+.agents/skills/timeagent/resources/runtime/
