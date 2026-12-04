@@ -34,13 +34,17 @@ function symbol(type, isDay, size = 21) {
 }
 
 function scene() {
-  const cloud = `<path class="wx-cloud-shade" d="M6 30c12-4 23-4 36-6s23-6 37-7c15-1 29 2 43 5-13 5-22 4-34 6-18 4-31 3-47 4-17 2-27 1-35-2Z"/>
-    <path class="wx-cloud-body" d="M3 28c8-4 14-4 20-6 4-6 9-9 18-7 4-8 12-11 20-9 9 1 13 8 18 10 9-4 15-2 20 3 9 1 17 1 24 4-12 1-20 1-30 3-16 4-32 3-47 4-16 2-29 2-43-2Z"/>
-    <path class="wx-cloud-stroke" d="M20 33c7 1 11 0 19-1m28-2 11-1m15-2 13-2"/>`;
-  return `<div class="wx-scene" aria-hidden="true"><i class="wx-orb"></i><i class="wx-stars"></i>
-    <svg class="wx-cloud wx-cloud-far" viewBox="0 0 128 40" focusable="false">${cloud}</svg>
-    <div class="wx-precip"><i class="wx-drops"></i></div>
-    <svg class="wx-cloud wx-cloud-near" viewBox="0 0 128 40" focusable="false">${cloud}</svg></div>`;
+  const cloud = `<path class="wx-cloud-shade" d="M2 28c5-3 11-5 17-7 3-7 11-10 16-9 6-8 16-10 24-7 7 2 10 8 13 10 9-2 16 1 19 6 3 0 5 1 8 3-10 4-18 5-28 5-10 4-23 4-34 3-13 0-23 1-35-4Z"/>
+    <path class="wx-cloud-body" d="M2 26c5-3 11-4 16-5 3-7 10-10 17-9 3-6 9-10 15-10 10-1 16 5 20 12 9-2 16 2 20 7 4 1 6 1 9 3-9 3-15 3-23 3-10 3-20 3-26 2-15 3-33 2-48-3Z"/>
+    <path class="wx-cloud-stroke" d="M8 30c6 1 11 2 16 1m31 1 9-1 6-2"/>`;
+  return `<div class="wx-scene" aria-hidden="true"><div class="wx-stamp-picture">
+    <i class="wx-stars"></i><i class="wx-orb"></i>
+    <svg class="wx-cloud wx-cloud-far" viewBox="0 0 102 36" focusable="false">${cloud}</svg>
+    <i class="wx-ridge-back"></i><i class="wx-ridge-front"></i><i class="wx-pasture"></i><i class="wx-lane"></i>
+    <i class="wx-tree wx-tree-far"></i><i class="wx-tree wx-tree-near"></i><i class="wx-cottage"></i>
+    <div class="wx-precip"><i class="wx-drops"></i></div><i class="wx-lightning"></i>
+    <svg class="wx-cloud wx-cloud-near" viewBox="0 0 102 36" focusable="false">${cloud}</svg>
+  </div></div>`;
 }
 
 function cityName(city) {
@@ -54,11 +58,11 @@ function emptyActions(state) {
     ${state?.locationMessage ? `<p class="wx-geo-note" role="status">${esc(state.locationMessage)}</p>` : ''}`;
 }
 
-const emptyIntro = '<div class="wx-intro"><h2>当地天气</h2><p>查看气温与逐小时预报</p></div>';
+const emptyIntro = '<div class="wx-intro"><h2>当地天气</h2><p>选择城市，查看接下来几小时的天气。</p></div>';
 
 export function weatherCard() {
   return `<section class="weather-card" data-home-weather data-weather-state="empty" data-weather-sky="day" aria-label="天气预报">
-    <div class="wx-head-area"></div><div class="wx-visual-row"><div class="wx-main-copy">${emptyIntro}</div>${scene()}</div>
+    <div class="wx-head-area"></div><div class="wx-visual-row"><div class="wx-main-copy" aria-live="polite" aria-atomic="true">${emptyIntro}</div>${scene()}</div>
     <div class="wx-tail">${emptyActions()}</div></section>`;
 }
 
@@ -77,7 +81,7 @@ function scopeState(scope) {
   try {
     city = savedCity(localStorage.getItem(key));
   } catch { /* The picker still works in memory when storage is unavailable. */ }
-  const state = {city, key, data:null, request:null, retryAt:0, error:'', locationRequest:null, locationMessage:'', nextLocationCheck:0};
+  const state = {city, key, data:null, selectedHour:null, request:null, retryAt:0, error:'', locationRequest:null, locationMessage:'', nextLocationCheck:0};
   scopes.set(scope, state);
   return state;
 }
@@ -86,35 +90,81 @@ function degrees(value) {
   return Number.isFinite(value) ? Math.round(value) + '°' : '—';
 }
 
-function hourForecast(hours) {
-  if (!hours?.length) return '';
-  return `<ol class="wx-hours" aria-label="逐小时天气预报">${hours.slice(0,5).map(hour => {
-    const label = String(hour.time || '').slice(11,16);
-    const rain = Number.isFinite(hour.precipitationProbability) ? '，降水概率 ' + hour.precipitationProbability + '%' : '';
-    return `<li title="${esc(label + ' ' + hour.weatherText + rain)}"><time datetime="${esc(hour.time)}">${esc(label)}</time>
-      ${symbol(weatherType(hour.weatherCode),hour.isDay,17)}<span class="wx-sr">${esc(hour.weatherText)}</span><b>${degrees(hour.temperature)}</b></li>`;
-  }).join('')}</ol>`;
+function localHour(time, currentTime) {
+  const datePrefix = time.slice(0,10) === currentTime.slice(0,10) ? '' : time.slice(5,10) + ' ';
+  return datePrefix + time.slice(11,16);
 }
 
-function sky(data) {
-  if (!data) return 'day';
-  const current = data.current;
-  if (current.isDay === false) return 'night';
-  const type = weatherType(current.weatherCode);
+function precipitation(hour) {
+  return Number.isFinite(hour.precipitationProbability) ? '降水概率 ' + hour.precipitationProbability + '%' : '';
+}
+
+function readingMarkup(data, hour) {
+  const reading = hour || data.current;
+  const label = localHour(reading.time,data.current.time) + (hour ? ' 预报' : ' 实况');
+  const {high,low} = data.today || {};
+  const detail = hour ? precipitation(hour) : [
+    Number.isFinite(high) ? '最高 ' + degrees(high) : '',
+    Number.isFinite(low) ? '最低 ' + degrees(low) : '',
+  ].filter(Boolean).join('  /  ');
+  return `<p class="wx-reading-time"><time datetime="${esc(reading.time)}">${esc(label)}</time></p>
+    <div class="wx-current"><strong class="wx-temperature" aria-label="${Math.round(reading.temperature)} 摄氏度">${degrees(reading.temperature)}</strong>
+    <div class="wx-conditions"><b>${esc(reading.weatherText)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</div></div>`;
+}
+
+function hourForecast(hours, currentTime, selected) {
+  if (!hours.length) return '';
+  const buttons = hours.map(hour => {
+    const summary = [localHour(hour.time,currentTime),hour.weatherText,precipitation(hour)].filter(Boolean).join(' · ');
+    return `<li><button type="button" class="wx-hour" data-wx-hour="${esc(hour.time)}" aria-pressed="${hour === selected}"
+      aria-label="${esc(summary + '，' + Math.round(hour.temperature) + ' 摄氏度')}">
+      <time datetime="${esc(hour.time)}">${esc(hour.time.slice(11,16))}</time>${symbol(weatherType(hour.weatherCode),hour.isDay,19)}
+      <b>${degrees(hour.temperature)}</b></button></li>`;
+  }).join('');
+  return `<div class="wx-hour-heading"><h3>逐小时预报</h3><button type="button" class="wx-live-return" data-weather-action="live" ${selected ? '' : 'hidden'}>${ico('left',12)}返回实况</button></div>
+    <ol class="wx-hours" aria-label="逐小时天气预报">${buttons}</ol>`;
+}
+
+function selectHour(card, state, time) {
+  if (!state.data || state.selectedHour === time) return;
+  const hour = time ? state.data.hourly?.find(item => item.time === time) : null;
+  if (time && !hour) return;
+  const returnButton = card.querySelector('.wx-live-return');
+  if (!hour && document.activeElement === returnButton) {
+    card.querySelector('.wx-hour[aria-pressed=true]')?.focus({preventScroll:true});
+  }
+  state.selectedHour = time;
+  for (const option of card.querySelectorAll('[data-wx-hour]')) option.setAttribute('aria-pressed',String(option.dataset.wxHour === time));
+  returnButton.hidden = !hour;
+  card.querySelector('.wx-main-copy').innerHTML = readingMarkup(state.data,hour);
+  setCardSky(card,hour || state.data.current);
+}
+
+function sky(reading, type) {
+  if (!reading) return 'day';
+  if (reading.isDay === false) return 'night';
   if (type === 'rain' || type === 'storm') return 'rain';
   if (type === 'snow') return 'snow';
   if (type === 'cloud' || type === 'fog') return 'overcast';
   return type === 'clear' ? 'clear' : 'day';
 }
 
+function setCardSky(card, reading) {
+  const type = reading ? weatherType(reading.weatherCode) : '';
+  card.dataset.weatherType = type;
+  card.dataset.weatherSky = sky(reading,type);
+}
+
 function updateCardMarkup(card, header, main, tail) {
   const focused = document.activeElement;
   const action = card.contains(focused) && focused.dataset.weatherAction;
+  const hour = card.contains(focused) && focused.dataset.wxHour;
   const sourceFocused = focused?.matches('.wx-source a') && card.contains(focused);
   card.querySelector('.wx-head-area').innerHTML = header;
   card.querySelector('.wx-main-copy').innerHTML = main;
   card.querySelector('.wx-tail').innerHTML = tail;
-  if (action) (card.querySelector(`[data-weather-action="${action}"]`) || card.querySelector('[data-weather-action="choose"]'))?.focus({preventScroll:true});
+  if (action) (card.querySelector(`[data-weather-action="${action}"]:not([hidden])`) || card.querySelector('.wx-hour') || card.querySelector('[data-weather-action="choose"]'))?.focus({preventScroll:true});
+  else if (hour) (card.querySelector(`[data-wx-hour="${CSS.escape(hour)}"]`) || card.querySelector('.wx-hour[aria-pressed=true]') || card.querySelector('[data-weather-action="choose"]'))?.focus({preventScroll:true});
   else if (sourceFocused) card.querySelector('.wx-source a')?.focus({preventScroll:true});
 }
 
@@ -122,11 +172,14 @@ function paint(state) {
   const card = active?.card;
   if (active?.state !== state || !card?.isConnected) return;
   const {city, data, request, error} = state;
+  const current = data?.current;
+  const hours = data?.hourly?.slice(0,5) || [];
+  const selected = hours.find(hour => hour.time === state.selectedHour);
+  if (!selected) state.selectedHour = null;
   const phase = !city ? 'empty' : request ? data ? 'refreshing' : 'loading' : error || data?.stale ? data ? 'stale' : 'error' : data ? 'ready' : 'loading';
   card.dataset.weatherState = phase;
-  card.dataset.weatherSky = sky(data);
-  card.dataset.weatherType = data ? weatherType(data.current.weatherCode) : '';
-  active.onWeather?.(card.dataset.weatherType,data?.current);
+  setCardSky(card,selected || current);
+  active.onWeather?.(current ? weatherType(current.weatherCode) : '',current);
   card.setAttribute('aria-busy',String(Boolean(request || state.locationRequest)));
   if (picker?.open) {
     const button = picker.querySelector('[data-wx-locate]');
@@ -141,12 +194,10 @@ function paint(state) {
     updateCardMarkup(card,'',emptyIntro,emptyActions(state));
     return;
   }
-  const current = data?.current;
-  const today = data?.today;
   const retry = phase === 'stale' || phase === 'error';
   const refreshLabel = request ? '正在刷新天气' : retry ? '重试天气' : '刷新天气';
-  const header = `<header class="wx-top"><button type="button" class="wx-location" data-weather-action="choose" aria-label="切换城市" aria-haspopup="dialog" title="${city.followLocation ? '跟随当前位置 · 切换城市' : '切换城市'}">
-      ${ico('pin',15)}<span>${esc(cityName(city))}</span>${ico('right',12)}</button>
+  const header = `<header class="wx-top"><button type="button" class="wx-location" data-weather-action="choose" aria-label="切换城市" aria-describedby="wx-active-city" aria-haspopup="dialog" title="${city.followLocation ? '跟随当前位置 · 切换城市' : '切换城市'}">
+      ${ico('pin',15)}<span id="wx-active-city">${esc(cityName(city))}</span>${ico('right',12)}</button>
       ${phase === 'error' ? '' : `<button type="button" class="wx-icon" data-weather-action="refresh" aria-label="${refreshLabel}" title="${refreshLabel}" ${request ? 'aria-disabled="true" aria-busy="true"' : ''}>${ico('reset',16)}</button>`}</header>`;
   const locationNote = state.locationMessage ? `<p class="wx-geo-note" role="status">${esc(state.locationMessage)}</p>` : '';
   if (!data) {
@@ -154,13 +205,10 @@ function paint(state) {
       error ? `<div class="wx-feedback"><p>${esc(error)}</p><button type="button" class="wx-choose" data-weather-action="refresh" aria-label="重试天气">${ico('reset',14)}重试</button></div>` : '');
     return;
   }
-  const range = [Number.isFinite(today?.high) ? '最高 ' + degrees(today.high) : '',Number.isFinite(today?.low) ? '最低 ' + degrees(today.low) : ''].filter(Boolean).join('  /  ');
   const stamp = String(current.time || '').replace('T',' ').slice(5,16);
-  updateCardMarkup(card,header + locationNote,`<div class="wx-current">
-    <strong class="wx-temperature" aria-label="${esc(degrees(current.temperature))} 摄氏度">${degrees(current.temperature)}</strong>
-    <div class="wx-conditions"><b>${esc(current.weatherText)}</b>${range ? `<small>${esc(range)}</small>` : ''}</div></div>`,
-    `${hourForecast(data.hourly)}
-    <footer class="wx-source"><span role="status" title="${esc(data.warning || '')}">${retry ? '更新失败 · ' : ''}${esc(stamp)} 预报</span><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" aria-label="天气数据来源 Open-Meteo">Open-Meteo ${ico('arrowUp',10)}</a></footer>`);
+  updateCardMarkup(card,header + locationNote,readingMarkup(data,selected),
+    `${hourForecast(hours,current.time,selected)}
+    <footer class="wx-source"><span role="status" title="${esc(data.warning || '')}">${retry ? '更新失败 · ' : ''}${esc(stamp)} 更新</span><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" aria-label="天气数据来源 Open-Meteo">Open-Meteo ${ico('arrowUp',10)}</a></footer>`);
 }
 
 async function refresh(state, force = false) {
@@ -284,6 +332,7 @@ function selectCity(state, city, persist = true) {
     state.request?.abort();
     state.request = null;
     state.data = null;
+    state.selectedHour = null;
     state.error = '';
     state.retryAt = 0;
   }
@@ -315,7 +364,7 @@ function cityPicker(state) {
     <form class="wx-find"><label>${ico('search',18)}<input autofocus type="search" placeholder="城市名称或拼音" aria-label="搜索城市" maxlength="80" autocomplete="off"></label>
       <button type="submit" disabled>全球搜索</button></form>
     <div class="wx-results" aria-live="polite"></div>
-    ${state.city ? '<footer><button type="button" data-wx-clear>移除已选城市</button></footer>' : ''}`;
+    ${state.city ? `<footer><span class="wx-city-status">${ico(state.city.followLocation ? 'pin' : 'check',14)}<span>${state.city.followLocation ? '跟随定位' : '手选城市'} · ${esc(cityName(state.city))}</span></span><button type="button" data-wx-clear>移除已选城市</button></footer>` : ''}`;
   document.body.append(dialog);
   const input = dialog.querySelector('input');
   const submit = dialog.querySelector('[type=submit]');
@@ -415,11 +464,26 @@ export function mountWeather(root, {scope = 'demo', onWeather} = {}) {
   if (!mounted.has(card)) {
     mounted.add(card);
     card.addEventListener('click',event => {
-      const action = event.target.closest('[data-weather-action]')?.dataset.weatherAction;
       if (active?.card !== card) return;
+      const hour = event.target.closest('[data-wx-hour]');
+      if (hour) return selectHour(card,active.state,hour.dataset.wxHour);
+      const action = event.target.closest('[data-weather-action]')?.dataset.weatherAction;
+      if (action === 'live') return selectHour(card,active.state,null);
       if (action === 'locate') void locateCity(active.state);
       if (action === 'choose') cityPicker(active.state);
       if (action === 'refresh') void refresh(active.state,true);
+    });
+    card.addEventListener('keydown',event => {
+      const button = event.target.closest('[data-wx-hour]');
+      if (!button || active?.card !== card || event.altKey || event.ctrlKey || event.metaKey) return;
+      const options = Array.from(card.querySelectorAll('[data-wx-hour]'));
+      const index = options.indexOf(button);
+      const positions = {ArrowLeft:Math.max(0,index-1), ArrowRight:Math.min(options.length-1,index+1), Home:0, End:options.length-1};
+      if (!Object.hasOwn(positions,event.key)) return;
+      event.preventDefault();
+      const next = options[positions[event.key]];
+      next.focus({preventScroll:true});
+      selectHour(card,active.state,next.dataset.wxHour);
     });
   }
   if (!watching) {

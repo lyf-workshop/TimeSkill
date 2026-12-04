@@ -10,7 +10,7 @@ export async function checkWeatherArtBounds(card) {
   const box = await card.evaluate(el => {
     const scene = el.querySelector('.wx-scene');
     const area = scene.getBoundingClientRect(), style = getComputedStyle(scene);
-    const protectedElements = 'button,.wx-temperature,.wx-conditions,.wx-hours,.wx-source,.wx-main-copy,.wx-geo-note,.wx-feedback h2,.wx-feedback p';
+    const protectedElements = 'button,.wx-temperature,.wx-conditions,.wx-hours,.wx-reading-time,.wx-source,.wx-main-copy,.wx-geo-note,.wx-feedback h2,.wx-feedback p';
     const overlaps = [...el.querySelectorAll(protectedElements)].filter(node => {
       const rect = node.getBoundingClientRect();
       return Math.min(area.right,rect.right)-Math.max(area.left,rect.left) > .5 &&

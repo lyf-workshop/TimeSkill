@@ -1053,6 +1053,7 @@ try {
   await checkHomeWeather();
   await checkWeatherLocation(browser,base.href);
   report.push('真实浏览器定位授权、已授权自动更新、拒绝和超时回退、手选城市优先、移除后不再定位及迟到位置回调');
+  report.push('320px 可点选时段或使用键盘切换上方温度、天气插画和降水概率，支持返回实况，同城刷新保留有效时段');
   report.push('书桌窗景和天气卡按各自可见区域播放，云层和雨点避开读数、预报与按钮；共享暂停、后台、减少动态及省流均已核验');
   await checkReviewedCourseImports(browser);
   report.push('浏览器与个人工作台课表改名改节、旧系列迁移、同名课程、教学周缩减与解析失败恢复');
