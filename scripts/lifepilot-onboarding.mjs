@@ -7,7 +7,6 @@ import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { toolDefinitions } from '../src/shared/timeagent.mjs';
 import { agentClients, isAgentClient } from '../src/shared/agent-clients.mjs';
 import { createCalendarBrowserSessions, registerPath, progressPath, exchangePath, skipPath } from '../src/server/calendar-handoff.mjs';
 import { parsePublicOrigin, isPublicWorkbenchHost, isWorkbenchNavigation } from '../src/server/request-origin.mjs';
@@ -16,9 +15,8 @@ const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
 const script = fileURLToPath(import.meta.url);
 const host = '127.0.0.1';
 const controlPath = '/_lifepilot_onboarding';
-const toolScope = [
-  'open_workbench',
-  ...toolDefinitions.map(tool => 'timeagent_' + tool.name),
+const activationFile = 'runtime-activation.json';
+const additionalTools = [
   'get_agenda', 'get_timetable', 'get_plan', 'list_tasks', 'list_goals', 'list_memories',
   'get_briefing', 'list_notices', 'get_learning', 'get_workload', 'simulate_change',
   'parse_intake', 'create_task', 'update_task', 'create_goal_plan', 'save_memory', 'apply_intake',
@@ -415,15 +413,28 @@ function proofMatches(actual, expected) {
     && timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'));
 }
 
+const validVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.+-]{1,64})?$/.test(value);
+
+async function installedVersion() {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  if (!validVersion(version)) throw new OnboardingError('无法识别已安装的 TimeSkill 运行时版本。');
+  return version;
+}
+
 async function serviceProbe(state) {
   const nonce = randomBytes(18).toString('hex');
   try {
     const response = await fetch(`${state.url}${controlPath}/health?nonce=${nonce}`, { redirect: 'error', signal: AbortSignal.timeout(800) });
     if (!response.ok) return null;
-    const { ready, revision, signature } = await response.json();
+    const { ready, revision, signature, runtime } = await response.json();
     if (typeof ready !== 'boolean' || typeof revision !== 'string' || revision.length > 73) return null;
-    return proofMatches(signature, proof(state.settings.workbenchToken, ['health', nonce, ready, revision]))
-      ? { ready, revision } : null;
+    if (!proofMatches(signature, proof(state.settings.workbenchToken, ['health', nonce, ready, revision]))) return null;
+    const token = state.settings.workbenchToken;
+    if (validVersion(runtime?.version) && /^[a-f0-9]{36}$/.test(runtime.instance) && Number.isSafeInteger(runtime.pid) && runtime.pid > 0 &&
+        proofMatches(runtime.signature, proof(token, ['runtime', nonce, ready, revision, runtime.version, runtime.instance, runtime.pid]))) {
+      return { ready, revision, runtime: { version:runtime.version, instance:runtime.instance, pid:runtime.pid } };
+    }
+    return { ready, revision };
   } catch {
     return null;
   }
@@ -437,7 +448,7 @@ async function requestReload(state) {
   }).then(response => response.body?.cancel()).catch(() => {});
 }
 
-async function startService(state) {
+async function startService(state, activating = false) {
   await runtimeConfig(state.stateDir);
   let spawned = false;
   let verified = false;
@@ -454,8 +465,11 @@ async function startService(state) {
         await requestReload(state);
       }
     } else if (!spawned) {
+      if (!activating && await readConfig(join(state.stateDir,activationFile), settingsInvalid)) {
+        throw new OnboardingError('原工作区正在更新，请等待安装器恢复本机服务。');
+      }
       spawned = true;
-      const child = spawn(process.execPath, [script, '--serve', state.root], {
+      const child = spawn(process.execPath, [script, activating ? '--serve-upgrade' : '--serve', state.root], {
         cwd: defaultRoot, detached: true, windowsHide: true, stdio: 'ignore',
       });
       child.on('error', () => {});
@@ -474,6 +488,94 @@ export async function ensureOnboardingService(options = {}) {
   }
   return starts.get(state.root);
 }
+
+async function unusedPort(port) {
+  const probe = reservePort();
+  try { await listen(probe, port); }
+  catch (error) { if (['EADDRINUSE','EACCES'].includes(error.code)) return false; throw error; }
+  await new Promise(resolve => probe.close(resolve));
+  return true;
+}
+
+async function retireService(state, instance) {
+  const nonce = randomBytes(18).toString('hex');
+  const signature = proof(state.settings.workbenchToken, ['retire', instance, nonce]);
+  const response = await fetch(`${state.url}${controlPath}/retire`, {
+    method:'POST', redirect:'error', signal:AbortSignal.timeout(4000),
+    headers:{Authorization:`LifePilot ${nonce}.${signature}`},
+  });
+  await response.body?.cancel();
+  return response.status;
+}
+
+function processExists(pid) {
+  try { process.kill(pid,0); return true; }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+}
+
+// Suspending runs from staging, activating from the installed (or rolled-back)
+// runtime. Checking an unused installation never starts or initializes a service.
+async function manageUpgrade(root, suspend) {
+  const version = await installedVersion();
+  const stateDir = join(await realpath(resolve(root)), 'data', 'onboarding');
+  const exists = async name => {
+    try { return (await stat(join(stateDir,name))).isFile(); }
+    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  };
+  if (!await exists('settings.json')) {
+    if (await exists('workspace.sqlite')) throw new OnboardingError('原工作区缺少连接配置，无法激活新版服务。');
+    return {status:'inactive',version};
+  }
+  const state = await getOnboardingState({root});
+  const marker = join(stateDir,activationFile);
+  let intent = await readConfig(marker,settingsInvalid);
+  if (intent && (!Number.isSafeInteger(intent.pid) || intent.pid <= 0)) throw new OnboardingError('升级恢复记录损坏，请核对原服务。');
+  async function requireWorkspace() {
+    if (!await exists('workspace.sqlite')) throw new OnboardingError('原工作区数据库不在原位置，无法安全切换服务。');
+  }
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const status = await serviceProbe(state);
+    if (!status) {
+      if (await unusedPort(state.settings.port)) {
+        if (!intent) return {status:'inactive',version};
+        // A closed port can precede process exit. Windows retains loaded module
+        // files until exit. Observe only the PID attested by the retiring process.
+        if (!processExists(intent.pid)) {
+          if (suspend) return {status:'suspended',version};
+          await requireWorkspace();
+          await startService(state,true);
+        }
+      } else if (!intent) {
+        throw new OnboardingError(`端口 ${state.settings.port} 已占用，无法验证是原工作区服务，未执行重启。`);
+      }
+    } else if (!status.runtime) {
+      if (suspend) return {status:'restart-required',version};
+      throw new OnboardingError('文件已更新，已验证正在运行的是原工作区旧服务，但它不支持安全排空与退出。请在部署设备上结束原托管服务一次并重新连接，以加载新版。');
+    } else if (!suspend && status.ready && status.runtime.version === version) {
+      await unlink(marker).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      return {status:'running',version};
+    } else if (status.ready) {
+      // Leave an intent before the old listener closes. If the updater itself
+      // exits in between, retrying will restart the same workspace and port.
+      await requireWorkspace();
+      if (intent?.pid !== status.runtime.pid) {
+        intent = {pid:status.runtime.pid};
+        await writeConfig(marker,intent);
+      }
+      const result = await retireService(state,status.runtime.instance).catch(() => null);
+      if (result !== null && ![200,409,401].includes(result)) {
+        throw new OnboardingError('原服务未能安全退出；文件已更新，请核对服务后重新激活。');
+      }
+    }
+    await wait(180);
+  }
+  throw new OnboardingError(suspend ? '原服务仍有操作或尚未退出，暂缓更换运行时。请在操作完成后重试更新。'
+    : '文件已更新，新版工作区服务尚未就绪。请在当前操作完成后重试激活。');
+}
+
+export const suspendOnboardingUpgrade = ({root = defaultRoot} = {}) => manageUpgrade(root,true);
+export const activateOnboardingUpgrade = ({root = defaultRoot} = {}) => manageUpgrade(root,false);
 
 export async function verifyOnboardingClient(state, client, {identity = false} = {}) {
   if (!isAgentClient(client)) throw new OnboardingError('不支持的 Agent 客户端。');
@@ -502,8 +604,11 @@ export async function verifyOnboardingClient(state, client, {identity = false} =
   }
 }
 
-async function serve(root) {
+async function serve(root, activating = false) {
   const state = await getOnboardingState({ root });
+  if (!activating && await readConfig(join(state.stateDir,activationFile),settingsInvalid)) return;
+  const version = await installedVersion();
+  const instance = randomBytes(18).toString('hex');
   const { requestOriginAllowed } = await import('../src/server/demo.mjs');
   const { isManagedOAuthCallback } = await import('../src/server/onboarding-integrations.mjs');
   const operatorSession = newToken();
@@ -564,7 +669,22 @@ async function serve(root) {
       const ready = Boolean(application && !reloading);
       const revision = config?.revision ?? '';
       const signature = proof(state.settings.workbenchToken, ['health', nonce, ready, revision]);
-      return respond(response, 200, { ready, revision, signature });
+      const runtime = {version,instance,pid:process.pid,signature:proof(state.settings.workbenchToken, ['runtime',nonce,ready,revision,version,instance,process.pid])};
+      return respond(response, 200, { ready, revision, signature, runtime });
+    }
+    if (url.pathname === `${controlPath}/retire` && request.method === 'POST') {
+      const auth = /^LifePilot ([a-f0-9]{36})\.([a-f0-9]{64})$/.exec(request.headers.authorization ?? '');
+      if (!auth || !proofMatches(auth[2], proof(state.settings.workbenchToken, ['retire',instance,auth[1]]))) return respond(response,401,{});
+      if (reloading || active || !application) return respond(response,409,{});
+      reloading = true;
+      try {
+        await application.close();
+        application = undefined;
+      } catch { reloading = false; return respond(response,500,{}); }
+      response.setHeader('Connection','close');
+      respond(response,200,{});
+      server.close();
+      return;
     }
     if (url.pathname === `${controlPath}/reload` && request.method === 'POST') {
       const auth = /^LifePilot ([a-f0-9]{36})\.([a-f0-9]{64})$/.exec(request.headers.authorization ?? '');
@@ -595,7 +715,8 @@ async function serve(root) {
 
   async function createWorkspace(settings, syncOnStart = true) {
     const { createApplication } = await import('../src/server/index.mjs');
-    const tools = [...toolScope];
+    const { toolDefinitions } = await import('../src/shared/timeagent-tools.mjs');
+    const tools = ['open_workbench', ...toolDefinitions.map(tool => 'timeagent_' + tool.name), ...additionalTools];
     for (const provider of Object.keys(settings.connections)) {
       tools.push(...managed[provider].tools.filter(name => name !== 'notion_create_page' || settings.env.NOTION_PARENT_PAGE_ID));
     }
@@ -626,9 +747,12 @@ async function serve(root) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [command, root, ...rest] = process.argv.slice(2);
-  if (command !== '--serve' || !root || rest.length) process.exitCode = 1;
+  if (['--activate-upgrade','--suspend-upgrade'].includes(command) && root && !rest.length) {
+    try { console.log(JSON.stringify(await manageUpgrade(root,command === '--suspend-upgrade'))); }
+    catch (error) { console.error(error instanceof OnboardingError ? error.message : '无法激活新版工作区服务。'); process.exitCode = 1; }
+  } else if (!['--serve','--serve-upgrade'].includes(command) || !root || rest.length) process.exitCode = 1;
   else {
-    try { await serve(root); }
+    try { await serve(root,command === '--serve-upgrade'); }
     catch { process.exitCode = 1; }
   }
 }

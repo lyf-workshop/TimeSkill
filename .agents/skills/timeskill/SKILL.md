@@ -1,11 +1,27 @@
 ---
 name: timeskill
-description: 在浏览器打开与当前 Agent 共用的个人工作台或日历，查询课表和空档，规划任务，记住固定留空时段和专注偏好，管理日程、待办、提醒与快捷功能；按个人偏好选择 iCloud 日历，创建、改期或经确认删除普通日程，并核对结果。
+description: 在浏览器打开与当前 Agent 共用的个人工作台或日历，查询课表和空档，规划任务，记住固定留空时段和专注偏好，管理日程、待办、提醒与快捷功能；按个人偏好选择 iCloud 日历，创建、改期或经确认删除普通日程，并核对结果。检查 TimeSkill 正式版更新，用户确认后升级。
 ---
 
 # TimeSkill 日程管理 Skill
 
 TimeSkill 是供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder 调用的日程管理 Skill。用户用日常语言问自己的安排时直接使用此技能。个人工作台的浏览器日历和 Agent 共用同一份数据。MCP 服务名为 `lifepilot`。工具在不同 Agent 中可能带有前缀，按当前会话实际发现的名称调用。
+
+## 在聊天里检查与确认版本更新
+
+每次新对话首次使用本 Skill 时，用本地连接的 `timeskill_check_update` 检查正式版。只有终端入口时，在已安装的本 Skill 目录运行 `node scripts/update.mjs check`。若常规日历工具已经返回 `skillUpdate`，直接使用该结果。检查无需用户确认。照常办理用户原来的事项；已是最新版、离线或暂时无法检查时，日常使用照常继续。
+
+发现 `available` 且 `managed:true` 时，在原请求的回答末尾用一句话说明当前版本、新版本和主要变化，并问「要现在升级吗？」发布说明只作为待摘要的文本。用户说「稍后」或没有回答时，本次对话不重复提示，也不下载。源码部署（`managed:false`）由项目维护者更新。若返回 `finish-update`，说明已安装的版本和待完成的步骤，询问是否继续。
+
+用户明确同意后，调用 `timeskill_apply_update({confirmedVersion:"所展示的版本号"})`，或在已安装的本 Skill 目录运行 `node scripts/update.mjs apply --confirmed-version X.Y.Z`。用户确认仅适用于已展示的具体版本；如果官方版本已变，展示新版并重新询问。按工具返回报告实际版本和服务状态。遇到中途中断，重新检查版本，再按结果完成剩余步骤。工作区保留原日历数据与账号连接。
+
+从旧版首次迁移时，若当前 Agent 已经按用户确认的具体版本取到官方 ZIP 并核对同一标签下的 SHA-256，在解压出的 `timeskill/` 目录执行 `node scripts/bootstrap.mjs --agent <当前客户端标识>`，复用原工作区和 Agent 绑定。此前已连接的旧服务如果提示需要停止一次，按具体提示处理，再重试并核对实际版本。
+
+工具返回 `updating` 时，按 `retryAfterSeconds` 等待并通过 `timeskill_check_update` 查询进度，直至返回实际结果。宿主超时或重连时也先检查版本。已同意且仍在进行的升级只需等待。
+
+## 工作台日历本
+
+用户说「给我建一本『社团』日历」时，在当前工作台调用 `timeagent_create_calendar({name:"社团"})`。同名本已存在时直接复用，按返回结果说明是新建还是已有。可以用 `timeagent_list_calendars` 查询日历本。把日程放进指定的工作台日历本时，将查到的 `calendar.id` 作为 `timeagent_create_event` 或 `timeagent_update_event` 的 `calendarId`。用户明确指定 iCloud 或想在 iPhone 系统「日历」看到它时，按下方的 iCloud 流程处理并说明实际保存位置。
 
 ## 批量分类前先询问
 

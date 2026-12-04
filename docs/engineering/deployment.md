@@ -13,7 +13,11 @@
 
 Qoder Sites 公网首页可以直接分发构建目录中的 ZIP。交给 Codex 或 OpenClaw 安装时选择 `downloads/timeskill.zip`。需要从源码开发或部署时选择 `downloads/timeskill-source.zip`。
 
-在 GitHub 仓库 `lyf-workshop/TimeSkill` 的 Release 中发布 Skill、源码包和 `SHA256SUMS.txt`。使用者可以从固定地址下载当前版本。[下载最新版 Skill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [GitHub 发行附件链接](https://docs.github.com/zh/repositories/releasing-projects-on-github/linking-to-releases)
+已安装的 Agent 通过 GitHub 仓库 `lyf-workshop/TimeSkill` 的 Latest Release 发现正式版。发布时依次完成以下步骤。
+
+1. 将 `package.json` 和锁文件中的包版本更新为新的 `X.Y.Z`，用对应源码执行 `npm run release:pack`。托管安装会用保存的文件摘要判断本机修改。支持从尚无安装清单的旧版升级时，随安装器提供对应旧版的已发布文件摘要。
+2. 使用同版本标签（如 `vX.Y.Z`）创建 Release，写下主要变化和用户需要采取的操作。将同一次构建的 `timeskill.zip`、`SHA256SUMS.txt` 和 `timeskill-source.zip` 作为附件上传。校验清单应包含唯一一行对应 `timeskill.zip` 的 SHA-256 摘要，包内 `timeskill/resources/runtime/package.json` 的版本须与标签一致。
+3. 将该 Release 发布为 Latest 正式版。检查公开发行页能从同一版本标签下载 Skill 和校验清单。Agent 会在新对话首次使用 Skill 时查询版本，获得用户确认后才按该标签下载并升级。[官方最新版](https://github.com/lyf-workshop/TimeSkill/releases/latest) · [已有用户的升级步骤](../guides/installation.md#已安装用户怎样升级)
 
 公开版自带共享业务模块、PDF.js、示例 PDF、Skill ZIP、源码包和采集的外部 Agent 记录。沙盒里输入的资料保存在该浏览器同源存储中。公开评审无需模型、外部后端或个人 API。项目目录中的 `data/`、`.env`、运行时配置、个人课程表和 `node_modules/` 不进入源码下载包。部署时仅选构建目录。构建运行中需要项目源码和已安装的依赖。
 

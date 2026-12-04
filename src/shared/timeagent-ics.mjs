@@ -131,7 +131,7 @@ export function importCalendar(state, text, replacePdfCourses = false) {
     const categoryId = category?.id || stored?.categoryId;
     const location = String(item.getFirstPropertyValue('location') ?? '');
     if (location.length > 240) invalid('ICS 地点最长为 240 字。');
-    const event = normalizeEvent({ id:stored?.id ?? identifier('event'), title, start, end, allDay,
+    const event = normalizeEvent({ id:stored?.id ?? identifier('event'), calendarId:stored?.calendarId, title, start, end, allDay,
       transparent: String(item.getFirstPropertyValue('transp')).toUpperCase() === 'TRANSPARENT',
       type:eventTypes.includes(rawType) ? rawType : 'personal', location, fixed:String(item.getFirstPropertyValue('x-timeagent-fixed')).toLowerCase() !== 'false',
       uid, ...(categoryId && {categoryId}), ...(stored?.sourceKey && {sourceKey:stored.sourceKey}), ...recurrence(item,start) });

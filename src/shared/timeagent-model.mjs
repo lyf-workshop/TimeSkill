@@ -46,7 +46,8 @@ export function normalizeEvent(input) {
   return { id: input.id, title, start, end, type: input.type ?? 'personal', location: input.location?.trim() ?? '',
     fixed: input.fixed ?? true, repeat, until: repeat === 'none' ? null : until, allDay: input.allDay ?? false,
     ...(input.transparent && {transparent:true}), ...(input.categoryId && {categoryId: input.categoryId}),
-    ...(input.sourceKey && {sourceKey: input.sourceKey}), ...(input.uid && {uid: input.uid}) };
+    ...(input.sourceKey && {sourceKey: input.sourceKey}), ...(input.uid && {uid: input.uid}),
+    ...(input.calendarId && input.calendarId !== 'local' && {calendarId: input.calendarId}) };
 }
 
 function occurrenceRange(event, from, to) {
@@ -60,6 +61,7 @@ function occurrenceRange(event, from, to) {
 
 function eventMatches(e,args) {
   return (!args.type || e.type === args.type) && (!args.categoryId || e.categoryId === args.categoryId)
+    && (!args.calendarId || (e.calendarIds?.length ? e.calendarIds.includes(args.calendarId) : (e.calendarId || 'local') === args.calendarId))
     && (!args.sourceKey || e.sourceKey === args.sourceKey) &&
     (!args.query || e.title.includes(args.query) || e.location?.includes(args.query));
 }
@@ -232,7 +234,7 @@ export function normalizeTask(input) {
 
 export function changedItems(before, after) {
   const diff = [];
-  for (const collection of ['events', 'tasks', 'blocks', 'categories', 'shortcuts', 'shortcutRuns', 'planningRules']) {
+  for (const collection of ['events', 'tasks', 'blocks', 'calendars', 'categories', 'shortcuts', 'shortcutRuns', 'planningRules']) {
     if (before[collection] === after[collection]) continue;
     const left = new Map((before[collection] ?? []).map(item => [item.id, item]));
     const right = new Map((after[collection] ?? []).map(item => [item.id, item]));

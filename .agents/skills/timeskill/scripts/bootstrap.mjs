@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { copyProductFiles, recordFreshRuntime, recoverInterruptedUpgrade, upgradeRuntime } from './upgrade-runtime.mjs';
+import { compareVersions } from './release-update.mjs';
 
 const exec = promisify(execFile);
 const skill = fileURLToPath(new URL('../', import.meta.url));
@@ -47,41 +49,29 @@ async function installDependencies(cwd) {
   catch { throw new Error('安装 TimeSkill 依赖失败，请检查 npm 和网络连接，再重新打开工作台。'); }
 }
 
-export async function preparePersonalRuntime({ source, target, install = installDependencies }) {
+export async function preparePersonalRuntime({ source, target, install = installDependencies, beforeApply, afterRollback }) {
   const incoming = await checkRuntime(source);
   const exists = await entry(target);
   if (exists && !await owned(target)) throw new Error('个人安装目录已存在，无法确认它的来源。请使用原有工作区。');
   if (exists) {
-    const installed = await checkRuntime(target);
-    if (incoming.version === '0.3.0' && ['0.2.0', '0.2.1'].includes(installed.version)) {
-      const { upgradeRuntime } = await import('./upgrade-runtime.mjs');
-      await upgradeRuntime(source, target);
-    } else if (incoming.version === '0.3.0' && (!installed.version || /^0\.[012]\./.test(installed.version))) {
-      throw new Error('没有这份旧运行时的发布文件摘要，无法识别本机定制。请先备份原目录，停止原服务，把新版 resources/runtime 中的产品文件合并到 '
-        + target + '，保留 data 和本机配置，然后在该目录运行 npm ci 并重试安装。');
-    }
-    if ((await entry(join(target, 'node_modules')))?.isDirectory()) return target;
+    await upgradeRuntime(source, target, { install, beforeApply, afterRollback });
+    return target;
   }
   const parent = dirname(target);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const stage = await mkdtemp(join(parent, '.timeagent-install-'));
   try {
-    if (exists) {
-      for (const name of ['package.json', 'package-lock.json']) await cp(join(target, name), join(stage, name));
-    } else {
-      await cp(source, stage, { recursive: true, filter(path) {
-        const rootEntry = relative(source, path).split(/[\\/]/)[0];
-        return !['.git', '.env', 'data', 'node_modules'].includes(rootEntry);
-      } });
-    }
+    await copyProductFiles(source, stage);
+    await recordFreshRuntime(stage, stage, incoming.version);
     await install(stage);
     if (!(await entry(join(stage, 'node_modules')))?.isDirectory()) throw new Error('依赖安装未完成，请重试。');
-    if (!exists) await writeFile(join(stage, marker), markerText, { mode: 0o600, flag: 'wx' });
+    await writeFile(join(stage, marker), markerText, { mode: 0o600, flag: 'wx' });
     try {
-      await rename(exists ? join(stage, 'node_modules') : stage, exists ? join(target, 'node_modules') : target);
+      await rename(stage, target);
     } catch (error) {
       // Another first launch can finish installing its own complete copy first.
       if (!await owned(target) || !(await entry(join(target, 'node_modules')))?.isDirectory()) throw error;
+      await upgradeRuntime(source, target, { install, beforeApply, afterRollback });
     }
   } finally {
     // stage is the unique directory this invocation created directly under parent.
@@ -101,7 +91,7 @@ export async function bootstrap({ agent, cli, skillDirectory = skill, target = j
     throw new Error('此 Skill 已绑定其他个人工作区，请通过原安装收据或当前 MCP 连接继续打开。');
   }
   if (!(await entry(source))?.isDirectory()) throw new Error('这份 Skill 缺少内置运行包。已接入时使用原连接，首次安装请下载新版 Skill ZIP。');
-  await checkRuntime(source);
+  const incoming = await checkRuntime(source);
   const { agentCommand, readServer, matchesServer } = await import(pathToFileURL(join(source, 'scripts', 'lifepilot-agent-cli.mjs')).href);
   const command = await agentCommand(agent, cli);
   command.cwd = process.cwd();
@@ -116,12 +106,58 @@ export async function bootstrap({ agent, cli, skillDirectory = skill, target = j
   if (((configured || bound) && !(hasSettings && hasWorkspace)) || (hasWorkspace && !hasSettings)) {
     throw new Error('已有工作区缺少原配置或数据库，请恢复原目录后再打开工作台。');
   }
+  const connectClient = () => connectInstalledClient({ target, source, agent, cli, cwd: command.cwd });
+  const pendingFile = join(target, '.timeskill-update-pending.json');
+  if (hasSettings && await owned(target)) {
+    await recoverInterruptedUpgrade(target);
+    const installed = await checkRuntime(target);
+    if (compareVersions(incoming.version, installed.version) > 0 || await entry(pendingFile)) {
+      const { acquireUpdateLock, markPending, pendingVersion, serviceCommand } =
+        await import(pathToFileURL(join(source, 'scripts/lifepilot-skill-update.mjs')).href);
+      const lock = await acquireUpdateLock(target);
+      try {
+        await recoverInterruptedUpgrade(target);
+        const current = (await checkRuntime(target)).version;
+        const upgrading = compareVersions(incoming.version, current) > 0;
+        const resume = current === incoming.version && await pendingVersion(target) === current;
+        if (upgrading || resume) {
+          const { refreshInstalledSkills } = await import(pathToFileURL(join(source, 'scripts/lifepilot-install-skills.mjs')).href);
+          if (upgrading) {
+            await refreshInstalledSkills(target, { skillDirectory, sourceProject: source, preflight: true });
+            let suspended = false;
+            await preparePersonalRuntime({ source, target, beforeApply: async () => {
+              const result = await serviceCommand(source, '--suspend-upgrade', target);
+              if (result.status === 'restart-required') throw new Error('原个人服务仍在运行且不支持安全暂停。请在部署设备上结束该工作区的旧服务一次，然后重新运行同一条引导命令。运行时文件尚未更换。');
+              if (!['suspended','inactive'].includes(result.status)) throw new Error('无法核实原个人服务已停止，请重试。');
+              suspended = result.status === 'suspended';
+              await markPending(target, incoming.version);
+            }, afterRollback: async () => {
+              if (suspended) await serviceCommand(target, '--activate-upgrade', target);
+            } });
+          }
+          const service = await serviceCommand(target, '--activate-upgrade', target);
+          if (!['running','inactive'].includes(service.status) || service.version !== incoming.version) throw new Error('文件已安装，正在使用的服务版本尚未核实。请重新运行引导以完成激活。');
+          await refreshInstalledSkills(target, { skillDirectory });
+          const connected = await connectClient();
+          // 0.3.0 installations have receipts in the current client's skills directory but may predate the client registry.
+          if (connected.skillDirectory) await refreshInstalledSkills(target, { skillDirectory: connected.skillDirectory });
+          await rm(pendingFile, { force: true });
+          return { status: 'connected', agent, projectRoot: target };
+        }
+      } finally { lock.close(); }
+    }
+  }
   await preparePersonalRuntime({ source, target });
+  await connectClient();
+  return { status: 'connected', agent, projectRoot: target };
+}
+
+async function connectInstalledClient({ source, target, agent, cli, cwd }) {
   const connect = join(target, 'scripts', 'lifepilot-connect.mjs');
   let connected;
   try {
     const { stdout } = await exec(process.execPath, [connect, '--agent', agent, '--json', ...(cli ? ['--cli', resolve(cli)] : [])],
-      { cwd: command.cwd, timeout: 150_000, windowsHide: true });
+      { cwd, timeout: 150_000, windowsHide: true });
     connected = JSON.parse(stdout.trim());
   } catch (error) {
     const detail = String(error.stderr || '').trim();
@@ -133,7 +169,7 @@ export async function bootstrap({ agent, cli, skillDirectory = skill, target = j
       throw new Error('原个人服务未返回 Agent 的技能安装目录。');
     await installTimeSkill({ project: target, root: connected.skillDirectory, sourceProject: source });
   }
-  return { status: 'connected', agent, projectRoot: target };
+  return connected;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

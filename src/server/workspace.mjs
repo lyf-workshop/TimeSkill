@@ -111,9 +111,10 @@ export function addNotice(state, type, title, detail, key) {
 
 const focusCalendarSources = new Set(['google-calendar', 'icloud-calendar']);
 
-function calendarFocusEvents(state) {
+function calendarFocusEvents(state, onMerge) {
   const publications = new Set();
   const canonical = new Map();
+  const merged = onMerge && new Map();
   if (state.workspaceId) {
     for (const event of state.events) {
       if (!focusCalendarSources.has(event.source) || event.banxingWorkspaceId !== state.workspaceId ||
@@ -126,19 +127,31 @@ function calendarFocusEvents(state) {
       const key = JSON.stringify([event.banxingTaskId, event.banxingBlockId, start, end]);
       const existing = canonical.get(key);
       if (!existing || event.id < existing.id) canonical.set(key, event);
+      if (merged && existing) {
+        const group = merged.get(key) ?? [existing];
+        group.push(event);
+        merged.set(key, group);
+      }
       publications.add(event);
+    }
+  }
+  if (merged) {
+    for (const [key, group] of merged) {
+      const chosen = canonical.get(key);
+      for (const item of group) if (item !== chosen) onMerge(chosen, item);
     }
   }
   return { publications, representatives: new Set(canonical.values()) };
 }
 
-function mergeAcademicCalendar(state, events, academic) {
+function mergeAcademicCalendar(state, events, academic, onMerge) {
   const indexed = new Map(academic.map(event => [event.id, event]));
   const sources = new Map();
   const visible = events.filter(event => {
     if (event.banxingWorkspaceId !== state.workspaceId || !focusCalendarSources.has(event.source) || event.busy === false || event.allDay) return true;
     const original = indexed.get(event.banxingBlockId);
     if (!original || event.banxingTaskId !== `course:${original.courseId}` || event.start !== original.start || event.end !== original.end) return true;
+    onMerge?.(original, event);
     const publishedTo = sources.get(original.id) ?? [];
     if (!publishedTo.includes(event.source)) publishedTo.push(event.source);
     sources.set(original.id, publishedTo);
@@ -147,11 +160,11 @@ function mergeAcademicCalendar(state, events, academic) {
   return [...visible, ...academic.map(event => sources.has(event.id) ? { ...event, publishedTo: sources.get(event.id) } : event)];
 }
 
-export function calendarEventsForDisplay(state, { startDate, endDate, now = new Date() } = {}) {
-  const { publications, representatives } = calendarFocusEvents(state);
+export function calendarEventsForDisplay(state, { startDate, endDate, now = new Date(), onMerge } = {}) {
+  const { publications, representatives } = calendarFocusEvents(state, onMerge);
   const today = localDay(now, state.profile.timeZone);
   return mergeAcademicCalendar(state, state.events.filter(event => !publications.has(event) || representatives.has(event)),
-    academicEvents(state, startDate ?? shiftDay(today, -7), endDate ?? shiftDay(today, planningHorizonDays)));
+    academicEvents(state, startDate ?? shiftDay(today, -7), endDate ?? shiftDay(today, planningHorizonDays)), onMerge);
 }
 
 export function calendarRange(state, startDate, endDate) {

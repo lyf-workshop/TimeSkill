@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createState,listEvents,runScenario,runTool,scenarioCatalog} from '../../src/shared/timeagent.mjs';
+import {addSampleCalendars,createState,listEvents,runScenario,runTool,scenarioCatalog} from '../../src/shared/timeagent.mjs';
 
 const today = '2026-11-30';
 const fixtures = () => createState({sample:false,today});
 const at = t => today + 'T' + t;
 const origin = {source:'test-client',now:at('04:00') + ':00Z'};
 const call = (s,tool,args = {}) => runTool(s,tool,args,origin);
+
+test('older demo calendars retain edited seed events and keep user-created events in the workbench', () => {
+  const old = createState({today});
+  delete old.calendars;
+  for (const event of old.events) delete event.calendarId;
+  const lunch = old.events.find(e => e.id === 'lunch');
+  lunch.title = '和朋友吃午饭';
+  const custom = {...lunch,id:'my-event'};
+  old.events.push(custom);
+  addSampleCalendars(old);
+  assert.equal(lunch.calendarId, 'demo-personal');
+  assert.equal(custom.calendarId, undefined);
+  assert.equal(old.calendars.length, 3);
+  const result = call(old,'update_event',{id:lunch.id,title:'一起午餐'});
+  assert.equal(result.result.event.calendarId, 'demo-personal');
+  assert.equal(result.state.events.find(e => e.id === 'my-event').title,'和朋友吃午饭');
+});
 
 test('ICS keeps local category assignments and resolves portable categories by name', () => {
   const name = '辩论,校队';

@@ -80,7 +80,7 @@ export function normalizeCalendarEvent(provider, item, calendarId, zone) {
   const start = asInstant(item.start, zone, '事件开始时间');
   const end = asInstant(item.end, zone, '事件结束时间');
   if (end <= start) return null;
-  return { id: mirrorId(provider, calendarId, item.id), title: item.title || '忙碌', start, end,
+  return { id: mirrorId(provider, calendarId, item.id), calendarId, title: item.title || '忙碌', start, end,
     source: provider.id, allDay: Boolean(item.allDay), busy: item.busy !== false,
     ...(item.type === 'course' && { type: 'course' }), ...(item.location && { location: item.location }),
     ...(item.busy === false && { transparency: 'transparent' }), ...(item.url && { url: item.url }),

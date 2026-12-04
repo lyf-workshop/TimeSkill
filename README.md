@@ -12,6 +12,8 @@ TimeSkill 是一项供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder CLI
 
 [下载最新版 Skill](https://github.com/lyf-workshop/TimeSkill/releases/latest/download/timeskill.zip) · [查看版本与校验文件](https://github.com/lyf-workshop/TimeSkill/releases/latest)
 
+从 0.4.0 起，个人安装会在新对话首次使用 TimeSkill 时检查官方版本。有新版时，Agent 会在聊天中告诉你更新内容。回复「升级」即可自动下载、校验并在原工作区安装，回复「稍后」可以继续处理日程。使用 0.3.0 的用户可以在 0.4.0 正式发布后，请 Agent 按上面的安装指令升级现有安装一次。
+
 [安装个人工作台](docs/guides/installation.md) · [参赛演示分镜](docs/competition/recording.md) · [构建与部署](docs/engineering/deployment.md) · [项目目录](#项目目录)
 
 在自己与 Agent 的私聊中说 **「打开我的工作台」**，点开一次性链接就能看到 Agent 刚排好的日程。个人服务在本机时可直连，在服务器或容器上时可自动生成临时 HTTPS 入口。已有私人域名的用户可继续使用固定网址。[在电脑或手机上打开自己的工作台](docs/guides/hosted.md)

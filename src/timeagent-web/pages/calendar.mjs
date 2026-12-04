@@ -18,7 +18,7 @@ import {
   pill,
   field,
 } from '../components/ui.mjs';
-import { listEvents } from '../shared/timeagent.mjs';
+import { calendarBooks, isWritableCalendar, listEvents } from '../shared/timeagent.mjs';
 import { addMinutes, epoch, MINUTE, weeklyRuleWindows } from '../shared/timeagent-model.mjs';
 function range(anchor, view) {
   if (view === 'day') return { start: anchor, end: shift(anchor, 1) };
@@ -33,6 +33,40 @@ function range(anchor, view) {
 }
 const calendarTypes = Object.entries(typeNames).filter(([type]) => type !== 'task');
 const showsType = (filter, type) => filter === 'all' || filter === type || (Array.isArray(filter) && filter.includes(type));
+const calendarColors = ['#4276c9', '#a4518b', '#288263', '#bc7326', '#8060b5', '#338590', '#b95450'];
+const providerNames = { local:'工作台', 'icloud-calendar':'iCloud', 'google-calendar':'Google 日历', demo:'示例' };
+
+function calendarSources(state, ui) {
+  const catalog = calendarBooks(state);
+  const hidden = new Set(ui.hiddenCalendars || []);
+  const byId = new Map();
+  const groups = new Map();
+  for (const item of catalog) {
+    if (!groups.has(item.provider)) groups.set(item.provider, []);
+    groups.get(item.provider).push(item);
+  }
+  for (const group of groups.values()) {
+    for (const item of group) {
+      const peers = group.filter(other => other.name === item.name && other.id !== item.id);
+      const shortId = item.id.slice(-6);
+      const suffix = peers.some(other => other.id.endsWith(shortId)) ? item.id : shortId;
+      const label = peers.length ? item.name + ' · ' + suffix : item.name;
+      let hash = 0;
+      for (const char of item.id) hash = (31 * hash + char.charCodeAt(0)) >>> 0;
+      byId.set(item.id, { label, color: calendarColors[hash % calendarColors.length] });
+    }
+  }
+  function visibleSource(event) {
+    const ids = event.calendarIds?.length ? event.calendarIds : [event.calendarId || 'local'];
+    for (const id of ids) {
+      const sourceId = byId.has(id) ? id : 'local';
+      if (!hidden.has(sourceId)) return byId.get(sourceId);
+    }
+    return undefined;
+  }
+  return { groups, byId, hidden, visibleSource };
+}
+
 const fullCalendarViews = { day: 'timeGridDay', week: 'timeGridWeek', month: 'dayGridMonth' };
 const firstDate = '1900-01-01';
 const lastDate = '2199-12-31';
@@ -42,15 +76,21 @@ function queryRange({start, end}) {
 
 function calendarEntries(state, ui) {
   const window = queryRange(range(ui.anchor, ui.view));
-  const entries = listEvents(state, window)
-    .filter(event => showsType(ui.filter, calendarCategory(state, event).key))
-    .map(event => ({
+  const sources = calendarSources(state, ui);
+  const entries = [];
+  for (const event of listEvents(state, window)) {
+    const source = sources.visibleSource(event);
+    const category = calendarCategory(state, event);
+    if (!source || !showsType(ui.filter, category.key)) continue;
+    entries.push({
       id: event.id, title: event.title, allDay: Boolean(event.allDay),
       start: event.allDay ? event.start.slice(0, 10) : event.start,
       end: event.allDay ? event.end.slice(0, 10) : event.end,
-      classNames: ['workbench-event', calendarCategory(state, event).color],
-      extendedProps: { record: event },
-    }));
+      classNames: ['workbench-event', category.color],
+      extendedProps: { record: event, source },
+    });
+  }
+  if (sources.hidden.has('local')) return entries;
   for (const rule of weeklyRuleWindows(state, window)) {
     entries.push({
       title: '留空 · ' + rule.ruleName, start: rule.start, end: rule.end,
@@ -280,7 +320,9 @@ function mountBrowserCalendar(node, state, ui, onCreate, onReschedule, onNavigat
         el.title = event.title;
         return;
       }
-      const title = entry.title + ' · ' + pretty(entry.start) + '–' + pretty(entry.end);
+      const source = event.extendedProps.source;
+      el.style.setProperty('--calendar-source-color', source.color);
+      const title = entry.title + ' · ' + pretty(entry.start) + '–' + pretty(entry.end) + ' · ' + source.label;
       el.title = title;
       el.setAttribute('aria-label', title);
       el.setAttribute('role','button');
@@ -338,10 +380,26 @@ function typeFilters(state, filter) {
   </fieldset></section>`;
 }
 
-function weekStrip(state, anchor, filter) {
+function sourceFilters(sources) {
+  const { groups, byId, hidden } = sources;
+  const showAll = [...byId.keys()].some(id => hidden.has(id))
+    ? '<button type="button" class="text-link" data-act="show-all-calendars">显示全部</button>' : '';
+  const sections = [...groups].map(([provider, items]) => {
+    const heading = providerNames[provider];
+    const rows = items.map(({id}) => {
+      const { label, color } = byId.get(id);
+      const only = byId.size > 1 ? `<button type="button" class="calendar-only" data-act="only-calendar" data-id="${esc(id)}" aria-label="只看${esc(label)}">只看</button>` : '';
+      return `<div class="calendar-source-row"><label style="--mark:${color}"><input type="checkbox" data-calendar-source value="${esc(id)}"${hidden.has(id) ? '' : ' checked'}><span>${esc(label)}</span></label>${only}</div>`;
+    }).join('');
+    return `<fieldset><legend${heading ? '' : ' class="sr-only"'}>${esc(heading || '本地日历')}</legend>${rows}</fieldset>`;
+  });
+  return `<section class="plan-types calendar-sources" aria-label="我的日历"><header class="type-filter-head"><h2>我的日历</h2><button type="button" class="text-link calendar-new-book" data-act="new-calendar">${ico('plus',14)}新建日历本</button></header>${sections.join('')}${showAll}</section>`;
+}
+
+function weekStrip(state, anchor, filter, sources) {
   const start = monday(anchor);
   const events = listEvents(state, queryRange({start, end:shift(start, 7)}))
-    .filter(event => showsType(filter, calendarCategory(state, event).key));
+    .filter(event => sources.visibleSource(event) && showsType(filter, calendarCategory(state, event).key));
   const days = Array.from({length:7}, (_, i) => {
     const date = shift(start, i);
     const end = shift(date, 1) + 'T00:00';
@@ -372,12 +430,13 @@ function searchTime(event) {
   return fullDate(start) + ' ' + hm(event.start) + '–' + (last === start ? '' : fullDate(last) + ' ') + hm(event.end);
 }
 
-function calendarSearch(state, ui, window) {
+function calendarSearch(state, ui, window, sources) {
   const fold = text => String(text || '').normalize('NFKC').toLowerCase();
   const needle = fold(ui.search.trim());
   const matches = event => {
     const category = calendarCategory(state,event);
-    return showsType(ui.filter,category.key) && [event.title,event.location,category.label].some(value => fold(value).includes(needle));
+    return sources.visibleSource(event) && showsType(ui.filter,category.key) &&
+      [event.title,event.location,category.label].some(value => fold(value).includes(needle));
   };
   const events = state.events.filter(matches);
   const blocks = state.blocks.filter(matches);
@@ -395,19 +454,20 @@ function calendarSearch(state, ui, window) {
     if (!items.length) return '';
     const rows = items.map(event => {
       const category = calendarCategory(state,event);
+      const source = sources.visibleSource(event);
       const when = searchTime(event);
       const date = event.start.slice(0,10);
       return `<div class="calendar-search-row"><button type="button" class="list-line" data-act="event" data-id="${esc(event.seriesId || event.id)}"
         data-occ="${esc(event.start)}" aria-label="${esc('查看' + event.title + '，' + when)}">
         ${pill(category.label,category.color)}<span class="search-copy"><strong>${esc(event.title)}</strong>
-        ${event.location ? `<small class="search-place">${esc(event.location)}</small>` : ''}</span><span class="search-when">${esc(when)}</span></button>
+        <small class="search-place">${esc(source.label)}${event.location ? ' · ' + esc(event.location) : ''}</small></span><span class="search-when">${esc(when)}</span></button>
         <button type="button" class="btn small search-locate" data-act="locate-event" data-date="${esc(date)}" ${event.allDay ? '' : `data-time="${esc(hm(event.start))}"`}
           aria-label="${esc('定位' + event.title + '，' + date)}">${ico('calendar',14)}定位</button></div>`;
     }).join('');
     return `<section><h3>${label} · ${items.length}</h3>${rows}</section>`;
   }
   const groups = group('当前视图',current) + group('其他日期',other);
-  return `<div class="search-results" aria-label="日历搜索结果">${groups || empty('没有匹配的日程','可更换关键词，或调整已勾选的日程类型。')}</div>`;
+  return `<div class="search-results" aria-label="日历搜索结果">${groups || empty('没有匹配的日程','可更换关键词，或调整已勾选的日历和日程类型。')}</div>`;
 }
 
 function calendarPage(state, ui) {
@@ -423,7 +483,9 @@ function calendarPage(state, ui) {
     `<button type="button" data-act="view" data-view="${key}" tabindex="${view === key ? 0 : -1}" aria-pressed="${view === key}" class="${view === key ? 'selected' : ''}">${label}</button>`).join('');
   const fileActions = [['import','导入 ICS','upload'],['export','导出 ICS','download']].map(([key, label, icon]) =>
     `<button type="button" class="btn small" data-act="${key}" aria-label="${label}" title="${label}">${ico(icon,16)}<span>${label}</span></button>`).join('');
-  const search = ui.search.trim() ? calendarSearch(state,ui,{start,end}) : '';
+  const sources = calendarSources(state, ui);
+  const search = ui.search.trim() ? calendarSearch(state,ui,{start,end},sources) : '';
+  const allHidden = [...sources.byId.keys()].every(id => sources.hidden.has(id));
   const periodName = {day:'天',week:'周',month:'月'}[view];
   return `<div class="calendar-workspace"><div class="calendar-window">
     <header class="calendar-commandbar">
@@ -435,16 +497,17 @@ function calendarPage(state, ui) {
       <button type="button" class="btn primary calendar-add" data-act="new-event" aria-label="新建日程" aria-haspopup="dialog">${ico('plus',17)}<span>新建日程</span></button>
     </header>
     <div class="calendar-body" data-side-open="${sideOpen}">
-      <aside class="calendar-side" id="calendar-side"${sideOpen ? '' : ' hidden'}>${miniMonth(anchor,state.today,ui.miniMonth)}${typeFilters(state, filter)}
+      <aside class="calendar-side" id="calendar-side"${sideOpen ? '' : ' hidden'}>${miniMonth(anchor,state.today,ui.miniMonth)}${sourceFilters(sources)}${typeFilters(state, filter)}
         <label class="calendar-jump"><span>前往日期</span><input type="date" aria-label="前往日期" data-calendar-jump min="${firstDate}" max="${lastDate}" value="${esc(anchor)}"></label>
       </aside>
       ${sideOpen ? '<button type="button" class="calendar-scrim" data-act="calendar-sidebar" aria-label="关闭日历侧栏"></button>' : ''}
       <section class="calendar-sheet" aria-label="日历视图内容">
-        <div class="calendar-lookup"><label class="search-input">${ico('search',15)}<input type="search" aria-label="搜索全部日程的标题、地点或类型" data-search placeholder="搜索日程、地点或类型" value="${esc(ui.search)}"></label>
+        <div class="calendar-lookup"><label class="search-input">${ico('search',15)}<input type="search" aria-label="在所选日历中搜索日程、地点或类型" data-search placeholder="搜索日程、地点或类型" value="${esc(ui.search)}"></label>
           <div class="calendar-lookup-actions"><small class="calendar-zone">北京时间</small>${action('free','查询空闲','clock','small')}
             <details class="calendar-more"><summary aria-label="更多日历操作" title="更多日历操作"><svg aria-hidden="true" width="20" height="16" viewBox="0 0 20 16" fill="currentColor"><circle cx="3" cy="8" r="1.55"/><circle cx="10" cy="8" r="1.55"/><circle cx="17" cy="8" r="1.55"/></svg></summary><div class="calendar-exchange"><small class="calendar-menu-zone">北京时间（GMT+8）</small>${fileActions}</div></details>
           </div></div>
-        ${view === 'day' ? weekStrip(state, anchor, filter) : ''}
+        ${view === 'day' ? weekStrip(state, anchor, filter, sources) : ''}
+        ${allHidden ? '<p class="calendar-selection-note" role="status">当前没有勾选日历。可在侧栏选择要显示的日历。</p>' : ''}
         <div data-calendar-content>${search || '<div class="browser-calendar-scroll"><div class="browser-calendar" data-browser-calendar data-view-kind="' + view + '" aria-label="北京时间日历"></div></div>'}</div>
       </section>
     </div></div></div>`;
@@ -531,7 +594,7 @@ function editorSelect(label,icon,name,items,selected) {
     ${items.map(([value,text,color]) => `<option value="${esc(value)}" ${color ? `data-color="${esc(color)}"` : ''} ${value === selected ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
 }
 
-function eventForm(state, anchor, event, slotStart, allDay = false, slotEnd) {
+function eventForm(state, anchor, event, slotStart, allDay = false, slotEnd, hiddenCalendars = []) {
   const start = slotStart || anchor + 'T09:00';
   const e = event || {
     title: '',
@@ -548,6 +611,10 @@ function eventForm(state, anchor, event, slotStart, allDay = false, slotEnd) {
   }
   const type = e.categoryId || e.type;
   const color = options.find(([value]) => value === type)?.[2] || 'blue';
+  const writable = calendarBooks(state).filter(book => isWritableCalendar(book,state));
+  const visible = writable.filter(book => !hiddenCalendars.includes(book.id));
+  const target = event ? event.calendarId || 'local' : visible.find(book => book.id === 'local')?.id || visible[0]?.id || 'local';
+  const destinations = writable.map(book => [book.id,book.name + (book.provider === 'demo' ? '（示例）' : '')]);
   const minutes = (epoch(e.end) - epoch(e.start)) / MINUTE;
   return `<form class="calendar-editor" data-form="event" data-id="${esc(event?.id || '')}" data-event-color="${esc(color)}" ${slotEnd ? 'data-manual-end="true"' : ''}>
     <div class="editor-fields">
@@ -562,13 +629,14 @@ function eventForm(state, anchor, event, slotStart, allDay = false, slotEnd) {
             ${durationPresets.map(([value,label]) => `<button type="button" data-event-duration="${value}" aria-pressed="${minutes === value}">${label}</button>`).join('')}</div>
         </div></section>
       <div class="event-conflicts" role="status"></div>
+      ${editorSelect('保存到日历本','calendar','calendarId',destinations,target)}
       <label class="field editor-field editor-location"><span>${ico('pin',15)}地点</span><input type="text" name="location" value="${esc(e.location)}" maxlength="180" placeholder="添加地点或会议链接"></label>
       <div class="editor-options">${editorSelect('日程类型','layers','type',options,type)}
         ${editorSelect('重复','reset','repeat',[['none','不重复'],['daily','每天'],['weekly','每周']],e.repeat || 'none')}</div>
       <label class="field editor-field" data-repeat-field ${!e.repeat || e.repeat === 'none' ? 'hidden' : ''}><span>${ico('calendar',15)}重复截止日期</span><input type="date" name="until" value="${esc(e.until)}" min="${firstDate}" max="${lastDate}"></label>
       <label class="editor-switch editor-fixed"><span>${ico('shield',16)}固定安排</span><input type="checkbox" name="fixed" ${e.fixed ? 'checked' : ''}></label>
     </div>
-    <footer class="editor-footer"><div class="form-error" role="alert"></div><small class="editor-destination">${ico('calendar',14)}保存到工作台日历</small><div class="form-actions">
+    <footer class="editor-footer"><div class="form-error" role="alert"></div><div class="form-actions">
       ${event ? action('delete-event','删除日程','trash','danger',`data-id="${esc(e.id)}"`) : ''}<span></span>${action('cancel','取消')}
       <button type="submit" class="btn primary" aria-keyshortcuts="Control+Enter Meta+Enter">${ico('check',16)}保存日程</button></div></footer></form>`;
 }

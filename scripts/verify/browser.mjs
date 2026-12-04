@@ -12,6 +12,8 @@ import { createApplication } from '../../src/server/index.mjs';
 import { openWorkbench } from '../lifepilot-open-workbench.mjs';
 import { openBeforeWorkbenchLoads } from './workbench-launch.mjs';
 import { checkReviewedCourseImports } from './reviewed-courses.mjs';
+import { checkWeatherLocation } from './weather-location.mjs';
+import { checkCalendarSources } from './calendar-sources.mjs';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:4310/');
 const output = process.env.TIMEAGENT_SCREENSHOTS;
@@ -638,6 +640,8 @@ async function sandboxChecks() {
   await page.locator('[data-replay-frame]:visible').getByText('材料实验组会',{exact:true}).waitFor();
   await page.locator('[data-agent-example] > summary').click();
   await checkBrowserCalendar(ctx, page);
+  await checkCalendarSources(browser, base);
+  report.push('桌面和手机多本日历单选、多选、全不选，跨视图搜索与类型筛选叠加；刷新记住选择，日程数据保留');
   const old = await snapshot(page),
     today = old.today;
   assert(old.events.length && old.tasks.length);
@@ -1047,6 +1051,9 @@ async function privateChecks() {
 }
 try {
   await checkHomeWeather();
+  await checkWeatherLocation(browser,base.href);
+  report.push('真实浏览器定位授权、已授权自动更新、拒绝和超时回退、手选城市优先、移除后不再定位及迟到位置回调');
+  report.push('书桌窗景和天气卡按各自可见区域播放，云层和雨点避开读数、预报与按钮；共享暂停、后台、减少动态及省流均已核验');
   await checkReviewedCourseImports(browser);
   report.push('浏览器与个人工作台课表改名改节、旧系列迁移、同名课程、教学周缩减与解析失败恢复');
   await sandboxChecks();

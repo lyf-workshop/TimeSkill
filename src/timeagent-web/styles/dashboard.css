@@ -5,11 +5,12 @@
   margin-bottom: clamp(14px,1.4vw,22px);
 }
 .daybook-lead .daybook-landscape {
+  container: cat-desk / inline-size;
   --focus-ring: #1a4e3f;
   --focus-gap: #f0f7ec;
   border: 1px solid #bfd2cf;
   border-radius: 17px;
-  background: #daebe5;
+  background: var(--study-paper,#f8e7ca);
   color: #163932;
   min-width: 0;
   min-height: clamp(216px,17vw,275px);
@@ -22,10 +23,10 @@
   align-items: flex-start;
 }
 .daybook-lead .daybook-landscape::before {
-  background: linear-gradient(90deg, rgb(239 246 236 / 82%), rgb(235 246 236 / 54%) 37%, transparent 72%), url('../art/daybook-landscape.webp') center / cover;
-  mask-image: none;
+  z-index: -1; filter: none; mask-image: none;
+  background: linear-gradient(90deg,var(--study-paper,#f8e7ca) 0%,#faebd5b5 28%,transparent 56%);
 }
-.daybook-greeting { min-width: 0; max-width: 100%; }
+.daybook-greeting { min-width: 0; max-width: 48%; }
 .daybook-greeting .welcome-date { gap: 8px; margin: 0 0 10px; color: #315c55; font-size: 13px; font-weight: 620; letter-spacing: .025em; }
 .daybook-greeting .welcome-date i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
 .daybook-greeting h1 { font-size: clamp(36px,3.5vw,58px); font-weight: 710; line-height: 1.12; letter-spacing: -.055em; }
@@ -43,7 +44,6 @@
 .weather-fallback { height: 100%; padding: 22px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
 .weather-fallback p { margin: 10px 0; }
 [data-theme='dark'] .daybook-lead .daybook-landscape { --focus-ring: #b9f4d1; --focus-gap: #203e33; border-color: #405a56; background: #253f3c; color: #f0f8f2; }
-[data-theme='dark'] .daybook-lead .daybook-landscape::before { filter: none; background-image: linear-gradient(90deg, rgb(18 42 41 / 95%),rgb(23 49 46 / 78%) 42%,rgb(19 45 46 / 24%)), url('../art/daybook-landscape.webp'); }
 [data-theme='dark'] .daybook-greeting :is(.welcome-date,.next-arrangement,.daybook-no-event) { color: #dfede4; }
 [data-theme='dark'] .daybook-landscape .head-actions .btn.primary { color: #102f27; background: #a8dac1; border-color: #a8dac1; }
 [data-theme='dark'] .daybook-landscape .head-actions .btn:not(.primary) { color: #e4f1e9; background: #28483e; border-color: #709184; }
@@ -56,6 +56,118 @@
 }
 .daybook-greeting .next-arrangement:active { background: rgb(114 149 132 / 27%); }
 .daybook-landscape .head-actions .btn:active { box-shadow: inset 0 0 0 2px rgb(10 45 28 / 22%); }
+/* Keep the window effects in the artwork’s coordinate system at every crop. */
+.study-scene {
+  position: absolute; z-index: -2; top: 0; right: 0; height: 100%; min-width: 100%; aspect-ratio: 3;
+  overflow: hidden; pointer-events: none;
+  background: var(--study-ambient,linear-gradient(transparent,transparent)),url('../art/daybook-study-cat.webp') center / 100% 100% no-repeat;
+  background-blend-mode: multiply,normal;
+}
+.study-window {
+  position: absolute; inset: 0 auto auto 72.5%; width: 23.2%; height: 21%;
+  overflow: hidden; background: var(--window-tint,transparent);
+  clip-path: polygon(0 0,100% 0,100% 23%,88% 30%,83% 47%,74% 55%,69% 91%,60% 93%,60% 100%,0 100%);
+  mask-image: linear-gradient(90deg,#000 0 50.8%,transparent 51% 59.5%,#000 60%);
+}
+.study-air {
+  position: absolute; inset: -5px;
+  background: linear-gradient(112deg,transparent 17%,#fff2bf38 33%,#fff7dc65 48%,transparent 68%),
+    radial-gradient(1px 1px at 26% 44%,#fffce0 72%,transparent),
+    radial-gradient(1px 1px at 56% 72%,#fffce0bc 78%,transparent),radial-gradient(1px 1px at 83% 30%,#fffce0c9 75%,transparent);
+  opacity: .65;
+}
+.study-lamplight { position: absolute; inset: 0; background: var(--desk-light,transparent); }
+.daybook-lead[data-daylight='dawn'] {
+  --study-paper: #faeace; --window-tint: #ffcf9b22;
+  --study-ambient: linear-gradient(145deg,#fff9ee,#fff3e1 54%,#ffe6c9);
+}
+.daybook-lead[data-daylight='dusk'] {
+  --study-paper: #f3e0c4; --window-tint: #f3c8a840;
+  --study-ambient: linear-gradient(145deg,#f9ebd6,#efd6bd 55%,#e9cdce);
+}
+:is([data-theme='dark'] .daybook-lead,.daybook-lead[data-daylight='night']) {
+  --study-paper: #213840; --study-edge: #405859;
+  --study-ambient: radial-gradient(ellipse 43% 83% at 64% 71%,#ffe4b1 0%,#d0bd9d 42%,#899da9 68%,#486477 100%);
+  --desk-light: radial-gradient(ellipse 29% 62% at 63% 73%,#ffdcae25 0%,#ffe6b809 65%,transparent 100%);
+  --window-tint: #23425a47;
+}
+:is([data-theme='dark'] .daybook-lead,.daybook-lead[data-daylight='night']) .daybook-landscape {
+  --focus-ring: #c7f1dc; --focus-gap: #1d3441;
+  background: var(--study-paper); color: #f0f8f5; border-color: var(--study-edge);
+}
+:is([data-theme='dark'] .daybook-lead,.daybook-lead[data-daylight='night']) .daybook-landscape::before {
+  filter: none;
+  background: linear-gradient(90deg,var(--study-paper) 2%,#263d43eb 25%,#30454994 44%,transparent 63%);
+}
+:is([data-theme='dark'] .daybook-lead,.daybook-lead[data-daylight='night']) .daybook-greeting :is(.welcome-date,.next-arrangement,.daybook-no-event) { color: #e0eee9; }
+.daybook-lead[data-daylight='night'] .head-actions .btn.primary { background: #b0dcc3; color: #183c31; border-color: #b0dcc3; }
+.daybook-lead[data-daylight='night'] .head-actions .btn.primary:hover { background: #c6ead5; border-color: #bde6cc; }
+.daybook-lead[data-daylight='night'] .study-air {
+  background: radial-gradient(ellipse at 75% 43%,#d5e6ef40,transparent 48%),radial-gradient(1px 1px at 32% 34%,#eef8fcba 75%,transparent);
+}
+.daybook-lead:is([data-weather='cloud'],[data-weather='fog']) .study-air {
+  inset-inline-start: -121px;
+  background: url('../art/valley-mist.webp') repeat-x left center / 116px 72px;
+  --window-motion: study-cloud; --window-duration: 18s; opacity: .69;
+}
+.daybook-lead:is([data-weather='rain'],[data-weather='storm'],[data-weather='snow']) .study-air {
+  inset: calc(0px - var(--window-step)) -15px 0;
+  background: var(--window-precip) repeat left top / var(--window-step) var(--window-step);
+  --window-motion: study-precipitation;
+}
+.daybook-lead:is([data-weather='rain'],[data-weather='storm']) {
+  --window-precip: url('../art/rain-streaks.webp'); --window-step: 96px; --window-duration: 2.1s; --window-angle: -8deg;
+  --window-tint: #657f8e41;
+}
+.daybook-lead[data-weather='snow'] {
+  --window-precip: url('../art/snow-drift.webp'); --window-step: 90px; --window-duration: 5.8s; --window-angle: 6deg;
+  --window-tint: #7595a142;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .study-air { animation: var(--window-motion,study-sunlight) var(--window-duration,8s) linear -2s infinite; animation-play-state: paused; }
+  .daybook-lead[data-wallpaper='live'] .study-air { animation-play-state: running; }
+  @keyframes study-sunlight {
+    0%,100% { opacity: .28; transform: translate(-2px,1px); }
+    50% { opacity: .92; transform: translate(3px,-1px); }
+  }
+  @keyframes study-cloud { to { transform: translateX(116px); } }
+  @keyframes study-precipitation {
+    from { transform: skewX(var(--window-angle)) translateY(0); }
+    to { transform: skewX(var(--window-angle)) translateY(var(--window-step)); }
+  }
+}
+@container cat-desk (max-width: 455px) {
+  .study-scene {
+    right: -8%; min-width: 0; height: clamp(125px,46cqw,185px);
+    mask-image: linear-gradient(180deg,#000 0 78%,transparent 100%);
+  }
+  .daybook-greeting { max-width: 62%; }
+}
+.daybook-motion:not([hidden]) {
+  position: absolute; inset: auto 7px 7px auto; display: grid; place-items: center;
+  width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: #fff; isolation: isolate;
+}
+.daybook-motion::before {
+  content: ''; position: absolute; z-index: -1; inset: 5px;
+  border-radius: inherit; background: #173c44ca; border: 1px solid #ffffff75;
+}
+.daybook-motion svg { width: 13px; height: 13px; }
+.daybook-motion:hover::before,.daybook-motion:active::before { background: #173744f5; border-color: #ffffffbd; }
+.daybook-motion:focus-visible { --focus-ring: white; --focus-gap: #1d3441; }
+.daybook-landscape:has(.daybook-motion:not([hidden])) .head-actions { max-width: calc(100% - 33px); }
+@media (max-width: 760px) {
+  .daybook-landscape:has(.daybook-motion:not([hidden])) .head-actions { gap: 6px; }
+  .daybook-landscape:has(.daybook-motion:not([hidden])) .head-actions .btn { padding-inline: 9px; }
+}
+@media (pointer:coarse) {
+  .daybook-motion:not([hidden]) { width: 44px; height: 44px; inset: auto 4px 5px auto; }
+  .daybook-motion::before { inset: 7px; }
+}
+@media (forced-colors:active) {
+  .daybook-lead .daybook-landscape::before,.study-scene { display: none; }
+  .daybook-motion::before { border-color: ButtonText; }
+}
 .daybook-signals {
   display: grid; grid-template-columns: 1.15fr 1fr 1fr; align-items: stretch;
   margin-bottom: var(--dash-gap); padding: 10px 0; border: 1px solid var(--dash-edge); border-radius: 14px;

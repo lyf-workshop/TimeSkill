@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApplication } from '../../src/server/index.mjs';
+import { readTimeAgent } from '../../src/server/timeagent-service.mjs';
 import { shiftDay } from '../../src/server/workspace.mjs';
 
 test('a reviewed class publication shows once, keeps its metadata, and leaves the local course after undo', async t => {
@@ -50,6 +51,10 @@ test('a reviewed class publication shows once, keeps its metadata, and leaves th
   assert.equal(writes[0].reminderMinutes, 30);
   assert.equal(state.events.filter(event => event.title === classEvent.title).length, 1);
   assert.deepEqual(state.events.find(event => event.id === classEvent.id).publishedTo, ['icloud-calendar']);
+  const projected = readTimeAgent(app.store.get());
+  const [course] = projected.events.filter(event => event.title === classEvent.title);
+  assert.equal(projected.events.filter(event => event.title === classEvent.title).length, 1);
+  assert.deepEqual(new Set(course.calendarIds), new Set(['local', projected.calendars.find(book => book.provider === 'icloud-calendar').id]));
   assert.equal(state.plan.conflicts.length, 0);
   const undo = state.activity.find(item => item.title.includes('发布课程') && item.undoable);
   assert(undo);

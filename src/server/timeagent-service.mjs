@@ -28,19 +28,61 @@ function wall(value) {
   return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
 }
 
+const calendarProviders = new Map([['icloud-calendar', 'iCloud 日历'], ['google-calendar', 'Google 日历']]);
+
+function workspaceCalendars(workspace, localCalendars) {
+  const books = new Map([['local', { id: 'local', name: '工作台日历', provider: 'local' }]]);
+  for (const calendar of localCalendars) books.set(calendar.id, calendar);
+  const index = new Map();
+  const snapshots = workspace.jobs?.calendarSources ?? {};
+  function book(provider, calendarId, name) {
+    const key = JSON.stringify([provider, calendarId ?? null]);
+    const prior = index.get(key);
+    if (prior) return prior;
+    const id = createHash('sha256').update(key).digest('hex').slice(0, 24);
+    books.set(id, { id, provider, name: name || calendarProviders.get(provider) });
+    index.set(key, id);
+    return id;
+  }
+  for (const provider of calendarProviders.keys()) {
+    const snapshot = snapshots[provider];
+    if (!snapshot) continue;
+    const calendars = snapshot.calendarId === '*' ? snapshot.calendars ?? [] : [snapshot];
+    for (const item of calendars) if (item.calendarId) book(provider, item.calendarId, item.name);
+  }
+  function eventBook(event) {
+    if (!calendarProviders.has(event.source)) return 'local';
+    const snapshot = snapshots[event.source];
+    // Older single-calendar snapshots persisted their collection only on the snapshot.
+    const savedId = snapshot?.calendarId;
+    const previousId = savedId && savedId !== '*' && event.id.startsWith(event.source + ':' + savedId + ':') ? savedId : undefined;
+    return book(event.source, event.calendarId || previousId, event.calendarName);
+  }
+  // Include mirrored events outside the current window and older all-calendar snapshots.
+  for (const event of workspace.events) eventBook(event);
+  return { calendars: [...books.values()], eventBook };
+}
+
 // Older academic calendars can contain alternating weeks, holidays and rescheduled
 // sessions. Materialize those occurrences with the original schedule rules.
-function legacyEvents(workspace, today) {
+function legacyEvents(workspace, today, eventBook) {
   if (!workspace.events.length && !workspace.courses.length && !workspace.recurringEvents.length) return [];
   const from = [shiftDay(today, -93), ...workspace.terms.map(term => term.startDate)].sort()[0];
   const until = [shiftDay(today, 365), ...workspace.terms.map(term => term.endDate)].sort().at(-1);
-  const dated = calendarEventsForDisplay({ ...workspace, recurringEvents: [] }, { startDate: from, endDate: until });
+  const mergedBooks = new Map();
+  const dated = calendarEventsForDisplay({ ...workspace, recurringEvents: [] }, { startDate: from, endDate: until, onMerge(original, copy) {
+    const ids = mergedBooks.get(original.id) ?? new Set([eventBook(original)]);
+    ids.add(eventBook(copy));
+    mergedBooks.set(original.id, ids);
+  } });
   const rolling = academicEvents({ recurringEvents: workspace.recurringEvents }, shiftDay(today, -93), shiftDay(today, 365));
   return [...dated, ...rolling]
     .filter(event => event.busy !== false && event.transparency !== 'transparent' && event.showAs !== 'free'
       && !['cancelled', 'canceled'].includes(event.status))
     .map(event => ({
       id: 'legacy:' + event.id, title: event.title, start: wall(event.start), end: wall(event.end),
+      calendarId: eventBook(event),
+      ...(mergedBooks.get(event.id)?.size > 1 && { calendarIds: [...mergedBooks.get(event.id)] }),
       type: event.source === 'course' && event.courseType === 'exam' ? 'exam'
         : event.source === 'course' || event.type === 'course' ? 'course' : 'personal',
       location: event.location || '', fixed: event.fixed !== false, repeat: 'none', until: null,
@@ -50,19 +92,21 @@ function legacyEvents(workspace, today) {
 
 function nativeState(workspace) {
   const today = localDay(new Date(), campus);
-  const saved = workspace.timeAgent;
-  if (!saved) return createState({ sample: false, today });
+  const { calendars, ...saved } = workspace.timeAgent ?? createState({ sample: false, today });
   return { ...saved, today, categories: saved.categories ?? [], shortcuts: saved.shortcuts ?? [], shortcutRuns: saved.shortcutRuns ?? [],
     planningRules: saved.planningRules ?? [] };
 }
 
 export function readTimeAgent(workspace) {
-  const state = nativeState(workspace);
-  return { ...state, events: [...state.events, ...legacyEvents(workspace, state.today)] };
+  const { localCalendars = [], ...state } = nativeState(workspace);
+  const { calendars, eventBook } = workspaceCalendars(workspace, localCalendars);
+  return { ...state, workspaceId: workspace.workspaceId, calendars, events: [...state.events, ...legacyEvents(workspace, state.today, eventBook)] };
 }
 
 function storeNative(workspace, state) {
-  workspace.timeAgent = { ...state, events: state.events.filter(event => !event.id.startsWith('legacy:')) };
+  const { calendars, workspaceId, ...native } = state;
+  workspace.timeAgent = { ...native, localCalendars: calendars.filter(book => book.provider === 'local' && book.id !== 'local'),
+    events: state.events.filter(event => !event.id.startsWith('legacy:')) };
 }
 
 function canonical(value) {

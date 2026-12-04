@@ -11,10 +11,50 @@ export { renderScenarioPrompt } from './timeagent-scenarios.mjs';
 const definitions = new Map(toolDefinitions.map(d => [d.name,d]));
 export const HISTORY_LIMIT = 100;
 
+const localCalendar = Object.freeze({id:'local',name:'工作台日历',provider:'local'});
+
+export function calendarBooks(state) {
+  const books = state.calendars ?? [];
+  return books.some(book => book.id === 'local') ? books : [localCalendar,...books];
+}
+
+export function isWritableCalendar(calendar, state) {
+  return calendar.provider === 'local' || (calendar.provider === 'demo' && state.sample === true);
+}
+
+function createCalendar(state, {name}) {
+  name = name.trim();
+  if (!name) invalid('日历本名称不能为空。');
+  const key = catalogNameKey(name);
+  const existing = state.calendars.find(book => book.provider === 'local' && catalogNameKey(book.name) === key);
+  if (existing) return {calendar:existing,created:false};
+  const calendar = {id:identifier('book'),name,provider:'local'};
+  state.calendars.push(calendar);
+  return {calendar,created:true};
+}
+
+// Stable seed IDs also let older saved demos acquire sources without changing user-created events.
+export function addSampleCalendars(state) {
+  if (!state.sample || Array.isArray(state.calendars)) return state;
+  state.calendars = [
+    localCalendar,
+    {id:'demo-personal', name:'个人', provider:'demo'},
+    {id:'demo-work', name:'工作', provider:'demo'},
+  ];
+  const sources = new Map([
+    ['afternoon-run','demo-personal'], ['lunch','demo-personal'], ['club','demo-personal'],
+    ['campus-team','demo-work'], ['reading-seminar','demo-work'],
+  ]);
+  for (const event of state.events) {
+    if (!event.calendarId && sources.has(event.id)) event.calendarId = sources.get(event.id);
+  }
+  return state;
+}
+
 export function createState({sample=true,today=campusDay()}={}) {
   dateTime(today,{allowDate:true});
   const state = {version:1,today,sample,events:[],tasks:[],blocks:[],categories:[],shortcuts:[],shortcutRuns:[],planningRules:[],history:[]};
-  if (!sample) return state;
+  if (!sample) return {...state,calendars:[localCalendar]};
   const monday = shiftDay(today,-((new Date(epoch(today)).getUTCDay()+6)%7));
   function seed(id,title,day,start,end,type,location,repeat='none',sourceKey) {
     state.events.push(normalizeEvent({id,title,start:day+'T'+start,end:day+'T'+end,type,location,repeat,
@@ -51,7 +91,7 @@ export function createState({sample=true,today=campusDay()}={}) {
       estimateMinutes,priority,progress:Math.floor(100*completedMinutes/estimateMinutes),subtasks}));
   }
   state.blocks = planRemaining(state,today+'T08:00').blocks;
-  return state;
+  return addSampleCalendars(state);
 }
 
 function findById(list,id,label) {
@@ -64,7 +104,7 @@ function removeFutureBlocks(state,id,now) {
   state.blocks=state.blocks.filter(b => b.taskId !== id || b.end <= boundary);
 }
 
-const editDefaults = {location:'',type:'personal',fixed:true,repeat:'none',until:null,categoryId:null,allDay:false,priority:'medium',progress:0};
+const editDefaults = {location:'',type:'personal',fixed:true,repeat:'none',until:null,categoryId:null,calendarId:'local',allDay:false,priority:'medium',progress:0};
 
 export function editFieldValue(record, field) {
   return record[field] ?? editDefaults[field] ?? null;
@@ -97,6 +137,10 @@ function writeRecord(state,collection,input,update,now) {
     args = {...args,subtasks,...stepTotals(subtasks)};
   }
   if (events) {
+    if (args.calendarId !== undefined) {
+      const book = findById(state.calendars,args.calendarId,'日历本');
+      if (!isWritableCalendar(book,state)) invalid('同步日历无法通过工作台日程工具写入，请选择工作台中的日历本。',409);
+    }
     const category = checkCategory(state,args.categoryId,original?.categoryId);
     if (!update && !args.end) {
       if (!category?.defaultMinutes) invalid('请填写结束时间，或选择设有默认时长的类别。');
@@ -108,7 +152,9 @@ function writeRecord(state,collection,input,update,now) {
   // Only the internal shortcut executor supplies an ID at creation, keeping preview and commit identical.
   if (!update && args.id && (list.some(item => item.id === args.id) || (matching && matching.id !== args.id)))
     invalid('此场次的记录标识已被其他记录使用。',409);
-  const normalized = (events ? normalizeEvent : normalizeTask)({...original,...args,id:original?.id ?? matching?.id ?? args.id ?? identifier(entity)});
+  const normalized = (events ? normalizeEvent : normalizeTask)({...original,...args,
+    ...(events && !update && args.calendarId === undefined && matching?.calendarId && {calendarId:matching.calendarId}),
+    id:original?.id ?? matching?.id ?? args.id ?? identifier(entity)});
   if (matching) {
     if (!update && JSON.stringify(matching) === JSON.stringify(normalized)) return {[entity]:matching,created:false};
     invalid('原通知已经存在，请按其 ID 更新。',409);
@@ -165,6 +211,10 @@ function undo(state,id,now) {
       invalid('原学习时段与当前任务、留空规则或日历安排冲突，无法撤销。',409);
   }
   for (const change of entry.diff) {
+    if (change.collection === 'calendars' && !change.before && state.events.some(event => event.calendarId === change.id))
+      invalid('日历本中仍有日程，移出这些日程后才可撤销创建。',409);
+    if (change.collection === 'events' && change.before?.calendarId && !state.calendars.some(book => book.id === change.before.calendarId))
+      invalid('原日历本已不存在，无法还原这条日程。',409);
     if (change.collection === 'shortcuts' && !change.before && state.shortcutRuns.some(run => run.shortcutId === change.id))
       invalid('该快捷功能已有场次，请先撤销对应的运行。',409);
     if (change.collection === 'categories' && !change.before &&
@@ -181,6 +231,8 @@ function undo(state,id,now) {
 
 function perform(state,name,args,now) {
   switch (name) {
+    case 'list_calendars': return {calendars:state.calendars};
+    case 'create_calendar': return createCalendar(state,args);
     case 'list_events': return eventPage(state,args);
     case 'get_timetable': return eventPage(state,{...args,type:'course'});
     case 'check_conflicts': {
@@ -290,7 +342,8 @@ export function runTool(state,name,args={},options={}) {
     const definition = definitions.get(name);
     if (!definition) invalid('未知的 TimeSkill 工具。',404);
     validate(args,definition.inputSchema);
-    const next = {...state,events:[...state.events],tasks:[...state.tasks],blocks:[...state.blocks],
+    state = {...state,calendars:calendarBooks(state)};
+    const next = {...state,calendars:[...state.calendars],events:[...state.events],tasks:[...state.tasks],blocks:[...state.blocks],
       categories:[...(state.categories ?? [])],shortcuts:[...(state.shortcuts ?? [])],shortcutRuns:[...(state.shortcutRuns ?? [])],
       planningRules:[...(state.planningRules ?? [])]};
     const now = new Date(options.now ?? Date.now()).toISOString();

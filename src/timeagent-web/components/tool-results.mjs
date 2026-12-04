@@ -1,6 +1,8 @@
 import { esc, ico, json, pretty } from './ui.mjs';
 
 const toolLabels = {
+  create_calendar: '新建日历本',
+  list_calendars: '查询日历本',
   create_category: '创建日程类型',
   list_categories: '查询日程类型',
   update_category: '更新日程类型',

@@ -21,6 +21,76 @@ function memoryStorage() {
   return { getItem: () => value, setItem: (_key, next) => { value = next; } };
 }
 
+test('定位在本地匹配附近城市，预报及其缓存只使用城市级坐标', async () => {
+  const urls = [];
+  const storage = memoryStorage();
+  const client = createWeatherClient({storage,now:() => start,fetchImpl:async url => {
+    urls.push(new URL(url));
+    return response(payload);
+  }});
+  const original = {latitude:30.270123,longitude:-97.743988,accuracy:12};
+  const austin = await client.cityAtPosition(original);
+  assert.deepEqual(austin,{id:'position:30.3,-97.7',name:'奥斯汀',latitude:30.3,longitude:-97.7,
+    region:'',country:'美国',timezone:'America/Chicago'});
+  assert.equal((await client.cityAtPosition({latitude:-41.284512,longitude:174.774302})).name,'惠灵顿');
+  assert.equal((await client.cityAtPosition({latitude:39.907845,longitude:116.397436})).name,'北京');
+  assert.equal((await client.cityAtPosition({latitude:39.907845,longitude:116.397436,accuracy:50_000})).name,'当前位置');
+  assert.equal(urls.length,0);
+  assert.equal(storage.getItem(),undefined);
+  await client.getWeather(austin);
+  const sameCell = await client.cityAtPosition({latitude:30.299876,longitude:-97.700321});
+  await client.getWeather(sameCell);
+  assert.equal(urls.length,1);
+  assert.equal(urls[0].origin,'https://api.open-meteo.com');
+  assert.equal(urls[0].searchParams.get('latitude'),'30.3');
+  assert.equal(urls[0].searchParams.get('longitude'),'-97.7');
+  assert.equal(JSON.parse(storage.getItem())[0].key,'30.3,-97.7');
+  for (const coordinate of [original.latitude,original.longitude]) {
+    assert(!JSON.stringify([austin,urls[0].href,storage.getItem()]).includes(String(coordinate)));
+  }
+});
+
+test('远离城市、跨日界线、地名表读取失败和无效设备坐标都有确定结果', async () => {
+  const remote = {latitude:0.012345,longitude:179.98543};
+  const results = [];
+  const client = createWeatherClient({fetchImpl:async url => {results.push(new URL(url));return response(payload);}});
+  const ocean = await client.cityAtPosition(remote);
+  assert.equal(ocean.name,'当前位置');
+  assert.equal(ocean.longitude,-180);
+  assert.deepEqual(ocean,await client.cityAtPosition({...remote,longitude:-179.98}));
+  const dateline = createWeatherClient({loadPlaces:async () => [[0,179.98,'日界线测试','','']]});
+  assert.equal((await dateline.cityAtPosition(remote)).name,'日界线测试');
+  assert.equal((await dateline.cityAtPosition({...remote,latitude:1})).name,'当前位置');
+  await client.getWeather(ocean);
+  assert.equal(results[0].searchParams.get('longitude'),'-180');
+  assert.equal((await client.cityAtPosition({latitude:90,longitude:145})).longitude,0);
+  const unavailable = createWeatherClient({loadPlaces:async () => {throw new Error('missing asset');}});
+  const paris = await unavailable.cityAtPosition({latitude:48.856612,longitude:2.352222});
+  assert.deepEqual([paris.name,paris.latitude,paris.longitude],['当前位置',48.9,2.4]);
+  for (const coords of [null,{}, {latitude:91,longitude:1},{latitude:0,longitude:-181},{latitude:NaN,longitude:0}]) {
+    await assert.rejects(client.cityAtPosition(coords),/有效位置/);
+  }
+});
+
+test('定位地名查找支持独立取消，一个页面取消不会影响共用地名表的另一页面，超时仍可预报', async () => {
+  let complete, loads = 0;
+  const client = createWeatherClient({loadPlaces:() => new Promise(resolve => {loads++; complete = resolve;})});
+  const stop = new AbortController();
+  const coords = {latitude:14.5,longitude:-125.4};
+  const cancelled = client.cityAtPosition(coords,{signal:stop.signal});
+  const remaining = client.cityAtPosition(coords);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(loads,1);
+  stop.abort();
+  await assert.rejects(cancelled,{name:'AbortError'});
+  await assert.rejects(client.cityAtPosition(coords,{signal:stop.signal}),{name:'AbortError'});
+  complete([]);
+  assert.equal((await remaining).name,'当前位置');
+  const slow = createWeatherClient({loadPlaces:() => new Promise(() => {}),timeoutMs:10});
+  assert.equal((await slow.cityAtPosition(coords)).name,'当前位置');
+});
+
 test('本地城市建议和未选城市全程离线，全球搜索使用中文、处理重名和缺失字段', async () => {
   const urls = [];
   const client = createWeatherClient({ fetchImpl: async (url, options) => {

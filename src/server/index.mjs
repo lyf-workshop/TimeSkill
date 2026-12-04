@@ -145,7 +145,7 @@ async function readCalendarWindow(provider, { start, end, zone, env, call }, col
     for (const item of data.items) {
       const event = normalizeCalendarEvent(provider, item, calendarId, item.allDay ? (data.timeZone || zone) : zone);
       if (event) {
-        if (selectedId) Object.assign(event, { calendarId, calendarName });
+        if (calendarName) event.calendarName = calendarName;
         collected.set(event.id, event);
       }
     }
@@ -163,9 +163,13 @@ async function readCalendarSnapshot(provider, context, collected, allIcloudCalen
     throw new Error('iCloud 未返回有效的日历清单。');
   }
   if (!data.calendars.length) throw new Error('未发现可同步的 iCloud 日历。');
-  const ids = new Set(data.calendars.map(calendar => calendar.id));
-  for (const id of ids) await readCalendarWindow(provider, context, collected, id);
-  return { calendarId: '*', name: '全部 iCloud 日历', canWrite: false, calendarsSynced: ids.size };
+  const available = new Map(data.calendars.map(calendar => [calendar.id, calendar]));
+  const calendars = [];
+  for (const calendar of available.values()) {
+    const listed = await readCalendarWindow(provider, context, collected, calendar.id);
+    calendars.push({ calendarId: calendar.id, name: listed.name || calendar.name });
+  }
+  return { calendarId: '*', name: '全部 iCloud 日历', canWrite: false, calendarsSynced: calendars.length, calendars };
 }
 
 function planningWindow(now, zone) {

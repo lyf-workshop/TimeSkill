@@ -4,6 +4,8 @@ const storageKey = 'timeagent.weather.forecasts.v1';
 export const freshMs = 30 * 60 * 1000;
 export const maxCacheAge = 24 * 60 * 60 * 1000;
 const maxCachedCities = 8;
+const cityRadiusKm = 15;
+const radians = Math.PI / 180;
 const localTimestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const cityEntries = [
@@ -123,7 +125,50 @@ function abortError() {
   return new DOMException('已取消天气请求。', 'AbortError');
 }
 
-export function createWeatherClient({ fetchImpl = (...args) => globalThis.fetch(...args), storage, now = Date.now, timeoutMs = 8000 } = {}) {
+function approximatePosition(coords) {
+  const lat = coords?.latitude, lon = coords?.longitude;
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) {
+    throw new Error('设备未提供有效位置，请重试或选择城市。');
+  }
+  const latitude = Math.round(lat * 10) / 10 || 0;
+  // Longitude degrees shrink toward the poles. Widen the grid there to keep city-level precision.
+  const longitudeStep = Math.max(1,Math.floor(1 / Math.cos(latitude * radians)));
+  const coarse = Math.round(lon * 10 / longitudeStep) * longitudeStep / 10;
+  const longitude = Math.abs(latitude) === 90 ? 0 : Math.max(-180,Math.min(180,coarse)) || 0;
+  const canonicalLongitude = longitude === 180 ? -180 : longitude;
+  return {id:`position:${latitude},${canonicalLongitude}`,name:'当前位置',region:'',country:'',
+    latitude,longitude:canonicalLongitude,timezone:''};
+}
+
+function nearbyPlace(position, places) {
+  const hav = angle => Math.sin(angle / 2) ** 2;
+  const latitudeRad = position.latitude * radians;
+  const angularRadius = cityRadiusKm / 6371;
+  let best = hav(angularRadius);
+  let label;
+  function nearer(latitude, longitude) {
+    const deltaLat = (latitude - position.latitude) * radians;
+    if (Math.abs(deltaLat) > angularRadius) return false;
+    const distance = hav(deltaLat) + Math.cos(latitudeRad) * Math.cos(latitude * radians)
+      * hav((longitude - position.longitude) * radians);
+    if (distance >= best) return false;
+    best = distance;
+    return true;
+  }
+  for (const city of weatherCities) {
+    if (nearer(city.latitude,city.longitude)) label = city;
+  }
+  for (const [latitude,longitude,name,countryCode,timezone] of places) {
+    if (!nearer(latitude,longitude) || label?.name === name) continue;
+    label = {name,country:countryCode ? new Intl.DisplayNames(['zh'],{type:'region'}).of(countryCode) : '',timezone};
+  }
+  return label ? {...position,name:label.name,region:label.region || '',country:label.country,timezone:label.timezone} : position;
+}
+
+const loadCityPlaces = () => import('./weather-places.mjs').then(module => module.places);
+
+export function createWeatherClient({ fetchImpl = (...args) => globalThis.fetch(...args), storage, now = Date.now,
+  timeoutMs = 8000, loadPlaces = loadCityPlaces } = {}) {
   const pending = new Map();
   const memory = new Map();
 
@@ -229,6 +274,25 @@ export function createWeatherClient({ fetchImpl = (...args) => globalThis.fetch(
     });
   }
 
+  async function cityAtPosition(coords, { signal } = {}) {
+    if (signal?.aborted) throw abortError();
+    const position = approximatePosition(coords);
+    if (coords.accuracy > cityRadiusKm * 1000) return position;
+    try {
+      const places = await shared('places',signal, requestSignal => new Promise((resolve,reject) => {
+        const cancel = () => reject(requestSignal.reason);
+        requestSignal.addEventListener('abort',cancel,{once:true});
+        Promise.resolve().then(loadPlaces).then(resolve,reject)
+          .finally(() => requestSignal.removeEventListener('abort',cancel));
+      }));
+      return nearbyPlace(position,places);
+    } catch {
+      if (signal?.aborted) throw abortError();
+      // A missing local map still allows a forecast for the rounded location.
+      return nearbyPlace(position,[]);
+    }
+  }
+
   async function getWeather(city, { force = false, signal } = {}) {
     if (signal?.aborted) throw abortError();
     if (!validCity(city)) throw new Error('请先选择有效的城市。');
@@ -258,7 +322,7 @@ export function createWeatherClient({ fetchImpl = (...args) => globalThis.fetch(
     }
   }
 
-  return { getWeather, searchCities };
+  return { getWeather, searchCities, cityAtPosition };
 }
 
 export const weatherClient = createWeatherClient();

@@ -14,6 +14,7 @@
 
 | 工作 | 工具 |
 | --- | --- |
+| 自建工作台日历本 | `list_calendars` 列出当前日历本，`create_calendar({name:"社团"})` 新建或复用同名工作台日历本。使用返回的 `calendar.id` 作为 `create_event` 或 `update_event` 的 `calendarId`，可将工作台日程归入指定的本。 |
 | 日历查询、课程与冲突 | `list_events`、`get_timetable`、`check_conflicts`、`find_free_time` |
 | 增加、修改、移除日程 | `create_event`、`update_event`、`delete_event` |
 | 任务、截止日期和完成度 | `list_tasks`、`list_deadlines`、`create_task`、`update_task` |

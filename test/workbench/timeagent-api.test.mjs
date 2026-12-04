@@ -191,6 +191,56 @@ test('private calendar and scoped Agent share durable writes, guarded undo, retr
   assert.equal((await server.state()).events[0].title, '已更新');
 });
 
+test('web and scoped Agents share durable local calendar books alongside read-only sync sources', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'timeagent-books-'));
+  const file = join(dir, 'workspace.sqlite');
+  const writer = {...coach,tools:['create_calendar','list_calendars','create_event','update_event']};
+  const reader = {...viewer,tools:['list_calendars']};
+  let server = await listen(file,[writer,reader]);
+  t.after(async () => {
+    await server.app.close();
+    for (const suffix of ['', '-wal', '-shm']) await rm(file + suffix,{force:true});
+    await rmdir(dir);
+  });
+  const web = (tool,args = {}) => server.request('/api/timeagent/tool',{tool,arguments:args},server.admin);
+  server.app.store.mutate(workspace => {
+    workspace.jobs.calendarSources = {'icloud-calendar':{calendarId:'fixture-remote',name:'远程日历'}};
+  });
+  const external = (await server.state()).calendars.find(book => book.provider === 'icloud-calendar');
+  assert.ok(external);
+  assert.equal((await server.skill(reader,'create_calendar',{name:'无权限'},'no-write')).status,403);
+  const created = await server.skill(writer,'create_calendar',{name:'课题组'},'create-lab');
+  assert.equal(created.status,200,JSON.stringify(created.data));
+  const lab = created.data.result.calendar;
+  assert.equal(lab.provider,'local');
+  const retry = await server.skill(writer,'create_calendar',{name:'课题组'},'create-lab');
+  assert.deepEqual(retry.data.result,created.data.result);
+  const repeated = await web('create_calendar',{name:'课题组'});
+  assert.equal(repeated.status,200,JSON.stringify(repeated.data));
+  assert.equal(repeated.data.result.created,false);
+  assert.equal(repeated.data.result.calendar.id,lab.id);
+  const initialEvent = await web('create_event',example);
+  const eventId = initialEvent.data.result.event.id;
+  const moved = await server.skill(writer,'update_event',{id:eventId,calendarId:lab.id},'move-to-lab');
+  assert.equal(moved.status,200,JSON.stringify(moved.data));
+  assert.equal((await server.state()).events.find(event => event.id === eventId).calendarId,lab.id);
+  const denied = await web('update_event',{id:eventId,calendarId:external.id});
+  assert(denied.status >= 400 && denied.status < 500);
+  const invited = await server.skill(writer,'create_event',{...example,calendarId:lab.id},'another-lab-event');
+  assert.equal(invited.status,200,JSON.stringify(invited.data));
+  const saved = server.app.store.get().timeAgent;
+  assert.deepEqual(saved.localCalendars,[lab]);
+  assert.equal(saved.calendars,undefined);
+  await server.app.close();
+  server = await listen(file,[writer,reader]);
+  const listed = await server.skill(reader,'list_calendars');
+  assert.equal(listed.status,200,JSON.stringify(listed.data));
+  const state = await server.state();
+  assert.deepEqual(listed.data.result.calendars,state.calendars);
+  assert.deepEqual(new Set(state.calendars.map(book => book.id)),new Set(['local',lab.id,external.id]));
+  assert.equal(state.events.filter(event => event.calendarId === lab.id).length,2);
+});
+
 test('legacy course import feeds the private timetable and retains the source time zone', async t => {
   const server = await listen(':memory:');
   t.after(() => server.app.close());

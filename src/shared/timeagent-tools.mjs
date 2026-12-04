@@ -10,6 +10,7 @@ const dateTime = {type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$',m
 const dayOrTime = {type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$',maxLength:16,
   description:'上海校园当地日期 YYYY-MM-DD，或带 T 且精确到分钟的时间，如 2026-12-03T15:00。'};
 const event = {title:string(), start:dateTime, end:dateTime, type:enumeration(eventTypes),
+  calendarId:{...string(120),description:'目标工作台日历本 ID，从 list_calendars 获取。省略时新建到默认工作台日历，修改时保留原日历。'},
   categoryId:{type:['string','null'],minLength:1,maxLength:120},
   location:{type:'string',maxLength:240}, fixed:bool, repeat:enumeration(['none','daily','weekly']),
   until:{type:['string','null'],maxLength:10}, allDay:bool,sourceKey:string(240)};
@@ -30,7 +31,9 @@ const defaultMinutes = {type:['integer','null'],minimum:1,maximum:1440};
 const tool = (name,description,properties={},required=[],write=false) => ({name,description,inputSchema:object(properties,required),write});
 
 export const toolDefinitions = [
-  tool('list_events','查询半开时间范围内的日程和专注时段，可按基础类型、自定义类别、通知标识或名称过滤。有 nextCursor 时用 cursor 继续翻页。',{...calendarBounds,...paging,type:enumeration(eventTypes),categoryId:string(120),sourceKey:string(240),query:string(),includeBlocks:bool}),
+  tool('list_calendars','列出工作台的日历本和已同步的外部日历。provider 为 local 的日历本支持写入工作台日程。'),
+  tool('create_calendar','创建可存放日程的本地工作台日历本。同名本地日历返回已有记录；仅保存在工作台。',{name:string(80)},['name'],true),
+  tool('list_events','查询半开时间范围内的日程和专注时段，可按日历本、类型、类别、通知标识或名称过滤。有 nextCursor 时用 cursor 继续翻页。',{...calendarBounds,...paging,type:enumeration(eventTypes),categoryId:string(120),calendarId:string(120),sourceKey:string(240),query:string(),includeBlocks:bool}),
   tool('get_timetable','查询日期范围内的课程实例。有 nextCursor 时用 cursor 继续翻页。个人服务返回 coverage；scope 为 unknown 时，空列表不足以确定用户没课。',{...calendarBounds,...paging}),
   tool('check_conflicts','列出范围内的日程占用 events、两两冲突和生效的每周留空区间 ruleWindows。修改日程时传入 ignoreId。',{...bounds,ignoreId:string(240)}),
   tool('find_free_time','在每天 08:00–22:00 查询可容纳指定分钟数的连续时段，避开日程、专注块和每周留空规则。日历内排程用 calendarScope=workspace；核对本人真实空闲用 personal 并参照 coverage。',{...calendarBounds,minutes:int(1,1440)}),

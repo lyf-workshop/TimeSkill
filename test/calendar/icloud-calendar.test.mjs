@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
 import { createApplication } from '../../src/server/index.mjs';
+import { readTimeAgent } from '../../src/server/timeagent-service.mjs';
 import { shiftDay } from '../../src/server/calendar-date.mjs';
 import {
   callIcloudCalendar, getIcloudCalendarStatus, icloudCalendarTools,
@@ -134,11 +135,13 @@ test('all iCloud collections form one complete personal snapshot without becomin
   const date = day.replaceAll('-', '');
   let meetingUnavailable = false;
   let habitTitle = 'Piano practice';
-  const calendars = [collection(target, 'Habits'), collection(second, 'Meetings', { write: false })];
+  const emptyCalendar = new URL('../empty/', second).href;
+  const calendars = [collection(target, '日常'), collection(second, '工作', { write: false }), collection(emptyCalendar, '工作')];
   let missingCollections = false;
   const noCalendars = fixture(() => assert.fail('An empty collection list cannot return events'), { calendars: [] });
   const { call, requests } = fixture((url, options) => {
     assert.equal(options.method, 'REPORT');
+    if (url === emptyCalendar) return multistatus();
     assert([target, second].includes(url));
     if (url === second && meetingUnavailable) return new Response(null, { status: 503 });
     const body = ics(...vevent('UID:duplicate', 'SUMMARY:' + (url === target ? habitTitle : 'Group meeting'),
@@ -169,7 +172,28 @@ test('all iCloud collections form one complete personal snapshot without becomin
   const events = async () => (await skill('get_agenda', { startDate: day, days: 1 })).events.items;
   const first = await sync();
   assert.equal(first.eventsSynced, 2);
-  assert.equal(first.calendarsSynced, 2);
+  assert.equal(first.calendarsSynced, 3);
+  const projected = readTimeAgent(app.store.get());
+  const workCalendars = projected.calendars.filter(calendar => calendar.name === '工作');
+  assert.equal(workCalendars.length, 2);
+  assert.notEqual(workCalendars[0].id, workCalendars[1].id);
+  assert.equal(projected.calendars.length, 4); // local and three synchronized collections
+  assert.equal(projected.events.find(event => event.title === 'Piano practice').calendarId,
+    projected.calendars.find(calendar => calendar.name === '日常').id);
+  assert(workCalendars.some(calendar => calendar.id === projected.events.find(event => event.title === 'Group meeting').calendarId));
+  assert(workCalendars.some(calendar => projected.events.every(event => event.calendarId !== calendar.id)));
+  assert(!JSON.stringify(projected.calendars).includes('https:'));
+
+  // Older snapshots omitted the catalogue in all-calendar mode and the book ID on single-calendar events.
+  const old = structuredClone(app.store.get());
+  const snapshot = old.jobs.calendarSources['icloud-calendar'];
+  delete snapshot.calendars;
+  assert.equal(readTimeAgent(old).calendars.length, 3); // empty books appear after the first new sync
+  Object.assign(snapshot, { calendarId: target, name: '日常' });
+  old.events = old.events.filter(event => event.title === 'Piano practice');
+  delete old.events[0].calendarId;
+  delete old.events[0].calendarName;
+  assert.equal(readTimeAgent(old).events[0].calendarId, projected.events.find(event => event.title === 'Piano practice').calendarId);
   const personalDay = start => skill('timeagent_list_events', { start, end: shiftDay(start, 1), calendarScope: 'personal' });
   // Midnight in Shanghai was eight hours before the UTC workspace started this day.
   assert.equal((await personalDay('2027-07-03')).coverage.scope, 'calendar-snapshot');

@@ -1,5 +1,6 @@
 import {
   createState,
+  addSampleCalendars,
   runTool,
   runScenario,
   scenarioCatalog,
@@ -31,7 +32,7 @@ import { addMinutes, epoch, MINUTE, normalizeEvent, weeklyRuleWindows } from './
 import { bindEventEditor, calendarPage, eventForm, formEventRange, mountBrowserCalendar, syncEventEditor, toggleAllDay } from './pages/calendar.mjs';
 import { customizePage, customizeAction, customizeSubmit } from './pages/personalization.mjs';
 import { rulesPage, rulesAction, rulesSubmit, ruleNotesHtml } from './pages/rules.mjs';
-import { dashboard, daybookHeader, nextArrangement, nextOpenSlot, openSlotSummary, updateAgendaStatus } from './pages/dashboard.mjs';
+import { dashboard, daybookHeader, mountDaybookWallpaper, nextArrangement, nextOpenSlot, openSlotSummary, updateAgendaStatus, updateDaybookSky } from './pages/dashboard.mjs';
 import { createAgentView, demoIntent, confirmDemo, recordingDialog } from './components/workspace-agent.mjs';
 import { workspaceChoices, saveWorkbenchBookmark } from './components/workspace-picker.mjs';
 import { bindReplay } from './components/workflow-replay.mjs';
@@ -101,6 +102,7 @@ const ui = {
   calendarSideOpen: !narrowCalendar.matches,
   miniMonth: null,
   filter: 'all',
+  hiddenCalendars: [],
   search: '',
   taskFilter: 'all',
   scene: null,
@@ -139,7 +141,7 @@ function loadSandbox() {
     const today = campusClock().slice(0, 10);
     s.today = today;
     for (const key of ['categories', 'shortcuts', 'shortcutRuns', 'planningRules']) s[key] ??= [];
-    return s;
+    return browserOnly ? s : addSampleCalendars(s);
   }
   return createState({ sample: !browserOnly });
 }
@@ -147,6 +149,35 @@ function saveSandbox(s) {
   localStorage.setItem(key, JSON.stringify(s));
   sandbox = s;
   if (!personal) state = s;
+}
+
+let loadedCalendarPreference;
+function calendarPreferenceKey() {
+  if (personal && !state?.workspaceId) return null;
+  const scope = personal ? 'personal.' + state.workspaceId : browserOnly ? 'browser' : 'demo';
+  return 'timeskill.calendar.hidden.' + scope;
+}
+
+function loadCalendarVisibility() {
+  const preference = calendarPreferenceKey();
+  if (loadedCalendarPreference === preference) return;
+  loadedCalendarPreference = preference;
+  ui.hiddenCalendars = [];
+  if (!preference) return;
+  try {
+    const hidden = JSON.parse(localStorage.getItem(preference));
+    if (Array.isArray(hidden)) ui.hiddenCalendars = hidden.filter(id => typeof id === 'string');
+  } catch { /* A view preference is optional when browser storage is unavailable. */ }
+}
+
+function saveCalendarVisibility(hidden) {
+  const preference = calendarPreferenceKey();
+  if (!preference) return;
+  ui.hiddenCalendars = hidden;
+  try {
+    if (hidden.length) localStorage.setItem(preference, JSON.stringify(hidden));
+    else localStorage.removeItem(preference);
+  } catch { /* Keep the view usable for this session. */ }
 }
 async function request(path, body) {
   const response = await fetch(path, {
@@ -316,6 +347,11 @@ function focusedControl(root, node = document.activeElement) {
     selector = node.matches('[data-search]') ? '[data-search]' : '#agent-instruction';
   } else if (node.matches('[data-audit-filter]')) {
     selector = '[data-audit-filter="' + CSS.escape(node.dataset.auditFilter) + '"]';
+  } else if (node.matches('[data-calendar-source], [data-calendar-type]')) {
+    const attr = node.hasAttribute('data-calendar-source') ? 'data-calendar-source' : 'data-calendar-type';
+    selector = '[' + attr + '][value="' + CSS.escape(node.value) + '"]';
+  } else if (node.matches('[data-wallpaper-toggle]')) {
+    selector = '[data-wallpaper-toggle]';
   } else if (node.matches('a[href^="#"]')) {
     selector = 'a[href="' + CSS.escape(node.getAttribute('href')) + '"]';
   } else return;
@@ -493,9 +529,14 @@ function lockedWorkspace() {
   return `<div class="panel lock-panel">${ico('shield', 28)}<h2>解锁个人工作区</h2>${draftHint}${instructions}<p><a class="text-link" href="./?workspace=browser#home">先用浏览器工作台</a> · <a class="text-link" href="#install">安装指南</a></p></div>`;
 }
 let browserCalendar;
+function openNewEvent(day, start, allDay, end) {
+  const hidden = ui.page === 'calendar' ? ui.hiddenCalendars : [];
+  modal('新建日程', eventForm(state, day, undefined, start, allDay, end, hidden));
+}
+
 function mountCalendar() {
   browserCalendar = mountBrowserCalendar(shell.querySelector('[data-browser-calendar]'), state, ui, (start, allDay, end) => {
-    modal('新建日程', eventForm(state, ui.anchor, undefined, start, allDay, end));
+    openNewEvent(ui.anchor, start, allDay, end);
   }, (id, times) => {
     const record = state.events.find(event => event.id === id);
     if (record && !record.readOnly && !record.taskId && (!record.repeat || record.repeat === 'none')) {
@@ -560,19 +601,24 @@ async function showHomeWeather() {
     const { weatherCard, mountWeather } = await import('./components/weather-widget.mjs');
     if (!slot.isConnected) return;
     slot.innerHTML = weatherCard();
-    await mountWeather(slot,{scope});
+    const lead = slot.closest('.daybook-lead');
+    await mountWeather(slot,{scope,onWeather:(type,current) => updateDaybookSky(lead,type,current)});
   } catch {
     if (slot.isConnected) slot.innerHTML = `<section class="weather-fallback"><h2>天气</h2><p>天气卡暂时无法加载。</p>${action('load-weather','重试','reset','small')}</section>`;
   }
 }
 
+let disposeWallpaper;
 function render() {
+  if (ui.page === 'calendar') loadCalendarVisibility();
   const samePage = shell.querySelector('main')?.dataset.section === ui.page;
   const previousFocus = samePage && focusedControl(shell);
   const textInput = previousFocus && document.activeElement.matches('[data-search], #agent-instruction') && document.activeElement;
   const selection = textInput && [textInput.selectionStart,textInput.selectionEnd,textInput.selectionDirection];
   const toolsOpen = samePage && shell.querySelector('.nav-more')?.open;
   browserCalendar?.destroy();
+  disposeWallpaper?.();
+  disposeWallpaper = undefined;
   const page = pages[ui.page] || pages.home;
   const nav = (group) =>
     group
@@ -629,6 +675,7 @@ function render() {
     </nav>
   </div>`;
   if (home) {
+    disposeWallpaper = mountDaybookWallpaper(shell.querySelector('.daybook-lead'));
     bindReplay(shell);
     updateAgendaStatus(shell);
     void showHomeWeather();
@@ -902,6 +949,27 @@ async function onAction(btn) {
       render();
       shell.querySelector(ui.calendarSideOpen && narrowCalendar.matches ? '.calendar-side button' : '[data-act="calendar-sidebar"]')?.focus({preventScroll:true});
       break;
+    case 'new-calendar': {
+      const scope = personal ? '保存在个人工作台，已接入的 Agent 也能使用这本日历。'
+        : browserOnly ? '保存在当前浏览器的工作台。' : '保存在当前浏览器的示例工作台。';
+      modal('新建日历本', `<form data-form="calendar-book">
+        ${field('日历本名称','name','text','','required maxlength="80" autocomplete="off" placeholder="例如：科研项目" autofocus aria-describedby="calendar-book-scope"')}
+        <p id="calendar-book-scope" class="hint">${scope}</p><div class="form-error" role="alert"></div>
+        <div class="form-actions">${action('cancel','取消')}<button type="submit" class="btn primary">创建日历本</button></div></form>`, {icon:'calendar'});
+      break;
+    }
+    case 'show-all-calendars':
+      saveCalendarVisibility([]);
+      render();
+      shell.querySelector('[data-calendar-source]')?.focus({preventScroll:true});
+      break;
+    case 'only-calendar': {
+      const rows = [...shell.querySelectorAll('[data-calendar-source]')];
+      if (!rows.some(row => row.value === id)) break;
+      saveCalendarVisibility(rows.map(row => row.value).filter(value => value !== id));
+      render();
+      break;
+    }
     case 'use-local-calendar': {
       if (!state || !localPersonal) return;
       const workspaceId = state.workspaceId, originNavigation = navigationVersion;
@@ -968,7 +1036,7 @@ async function onAction(btn) {
       const now = campusClock();
       const day = ui.page === 'calendar' ? ui.anchor : now.slice(0,10);
       const start = day === now.slice(0,10) ? addMinutes(now,30 - Number(now.slice(14,16)) % 30) : undefined;
-      modal('新建日程', eventForm(state, day, undefined, start));
+      openNewEvent(day,start);
       break;
     }
     case 'event':
@@ -1180,6 +1248,15 @@ async function submit(form, submitter) {
     v = Object.fromEntries(d),
     id = form.dataset.id,
     kind = form.dataset.form;
+  if (kind === 'calendar-book') {
+    const {calendar,created} = await perform('create_calendar', {name:v.name.trim()},form);
+    if (ui.hiddenCalendars.includes(calendar.id)) saveCalendarVisibility(ui.hiddenCalendars.filter(id => id !== calendar.id));
+    dialog.close();
+    render();
+    shell.querySelector(`[data-calendar-source][value="${CSS.escape(calendar.id)}"]`)?.focus();
+    toast(created ? '已创建「' + calendar.name + '」' : '「' + calendar.name + '」已存在，可直接使用');
+    return;
+  }
   if (kind === 'workspace-agent') {
     agentView.draft = (v.instruction || '').trim();
     if (!agentView.draft) {
@@ -1231,6 +1308,7 @@ async function submit(form, submitter) {
   if (kind === 'reset') {
     if (browserOnly) return;
     await withSandboxLock(() => saveSandbox(createState()));
+    if (!personal) saveCalendarVisibility([]);
     bootError = '';
     storageWarning = '';
     Object.assign(agentView, {draft:'',result:null,error:''});
@@ -1292,6 +1370,7 @@ async function submit(form, submitter) {
     const args = {
       title: v.title.trim(),
       ...formEventRange(form),
+      calendarId: v.calendarId,
       type: category ? (original?.type || 'personal') : v.type,
       ...(category ? { categoryId: category.id } : original?.categoryId ? { categoryId: null } : {}),
       location: v.location.trim(),
@@ -1517,6 +1596,15 @@ document.addEventListener('submit', async (event) => {
 });
 document.addEventListener('change', (event) => {
   const t = event.target;
+  if (t.matches('[data-calendar-source]')) {
+    const hidden = new Set(ui.hiddenCalendars);
+    if (t.checked) hidden.delete(t.value);
+    else hidden.add(t.value);
+    saveCalendarVisibility([...hidden]);
+    render();
+    shell.querySelector(`[data-calendar-source][value="${CSS.escape(t.value)}"]`)?.focus({preventScroll:true});
+    return;
+  }
   if (t.matches('form[data-form="task"] [name="sub-done"]')) syncTaskTotals(t.form);
   if (t.matches('[data-calendar-type]')) {
     ui.filter = [...document.querySelectorAll('[data-calendar-type]:checked')].map(input => input.value);
@@ -1618,6 +1706,8 @@ function refreshAgendaClock() {
     } catch (error) { toast(error.message); }
   }
   if (ui.page !== 'home') return;
+  const lead = shell.querySelector('.daybook-lead[data-weather="neutral"]');
+  if (lead) updateDaybookSky(lead);
   updateAgendaStatus(shell);
   const summaries = [['[data-next-arrangement]',nextArrangement], ['[data-open-slot]',openSlotSummary]];
   for (const [selector, summary] of summaries) {
@@ -1636,6 +1726,10 @@ document.addEventListener('visibilitychange', () => {
   if (personal) void refresh();
 });
 window.addEventListener('storage', (e) => {
+  if (e.key === calendarPreferenceKey() || e.key === null) {
+    loadedCalendarPreference = undefined;
+    if (ui.page === 'calendar' && !dialog.open) render();
+  }
   if (e.key === key && !acting && !dialog.open) {
     try {
       sandbox = loadSandbox();

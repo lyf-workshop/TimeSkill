@@ -13,7 +13,9 @@ async function connectClient(client, options) {
 
 export async function startConnectedMcp(client, options = {}) {
   await connectClient(client, options);
-  await import('./lifepilot-mcp.mjs');
+  const { runMcp } = await import('./lifepilot-mcp.mjs');
+  const { managedUpdateSession } = await import('./lifepilot-update-session.mjs');
+  await runMcp({ updates: await managedUpdateSession() });
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

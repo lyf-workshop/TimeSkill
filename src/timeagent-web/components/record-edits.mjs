@@ -1,6 +1,6 @@
 import {editFieldValue} from '../shared/timeagent.mjs';
 
-const labels = {title:'名称',start:'开始时间',end:'结束时间',type:'类型',categoryId:'日程类别',allDay:'全天',
+const labels = {title:'名称',start:'开始时间',end:'结束时间',type:'类型',categoryId:'日程类别',calendarId:'日历本',allDay:'全天',
   fixed:'固定安排',repeat:'重复',until:'重复截止',location:'地点',dueAt:'截止时间',priority:'优先级',progress:'完成进度',estimateMinutes:'预计用时'};
 
 function displayValue(form,key,value) {

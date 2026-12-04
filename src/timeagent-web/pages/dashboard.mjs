@@ -68,17 +68,88 @@ export function nextArrangement(state, clock) {
 
 export function daybookHeader(state, clock, greeting, actions) {
   const day = state.today;
-  return `<div class="daybook-lead">
+  return `<div class="daybook-lead" data-weather="neutral" data-daylight="${daylightPeriod()}" data-wallpaper="static" data-card-motion="static">
     <header class="page-head welcome-head daybook-landscape">
+      <div class="study-scene" aria-hidden="true"><span class="study-window"><i class="study-air"></i></span><i class="study-lamplight"></i></div>
       <div class="daybook-greeting">
         <time class="welcome-date" datetime="${esc(day)}">${esc(day.slice(0,4))}年${md(day)}<i aria-hidden="true"></i>星期${dayName(day).slice(1)}</time>
         <h1>${esc(greeting)}</h1>
         <div data-next-arrangement>${nextArrangement(state,clock)}</div>
       </div>
       <div class="head-actions">${actions}</div>
+      <button type="button" class="daybook-motion" data-wallpaper-toggle hidden aria-label="暂停首页动效"></button>
     </header>
     <div class="daybook-weather" data-weather-slot></div>
   </div>`;
+}
+
+function daylightPeriod(current) {
+  const hour = current?.time ? Number(current.time.slice(11,13)) : new Date().getHours();
+  if (current?.isDay === false) return 'night';
+  if (current?.isDay !== true && (hour < 5 || hour >= 20)) return 'night';
+  if (hour >= 5 && hour < 8) return 'dawn';
+  if (hour >= 17 && hour < 20) return 'dusk';
+  return 'day';
+}
+
+export function updateDaybookSky(lead, type, current) {
+  lead.dataset.daylight = daylightPeriod(current);
+  lead.dataset.weather = type === 'partly' ? 'cloud' : type || 'neutral';
+}
+
+const wallpaperSetting = 'timeskill.wallpaper.motion';
+let wallpaperPaused = false;
+
+export function mountDaybookWallpaper(lead) {
+  if (!lead || !window.IntersectionObserver) return;
+  const button = lead.querySelector('[data-wallpaper-toggle]');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const connection = navigator.connection;
+  const events = new AbortController();
+  const opts = {signal:events.signal};
+  const cover = lead.querySelector('.daybook-landscape');
+  const weather = lead.querySelector('[data-weather-slot]');
+  const visible = new Set();
+
+  function update() {
+    const limited = reducedMotion.matches || connection?.saveData === true;
+    const enabled = !limited && !wallpaperPaused && !document.hidden;
+    lead.dataset.wallpaper = enabled && visible.has(cover) ? 'live' : 'static';
+    lead.dataset.cardMotion = enabled && visible.has(weather) ? 'live' : 'static';
+    button.hidden = limited;
+    const label = wallpaperPaused ? '播放首页动效' : '暂停首页动效';
+    if (button.title !== label) {
+      button.title = label;
+      button.setAttribute('aria-label',label);
+      button.innerHTML = ico(wallpaperPaused ? 'play' : 'pause',15);
+    }
+  }
+  function readPreference() {
+    try { wallpaperPaused = localStorage.getItem(wallpaperSetting) === 'paused'; } catch { /* Keep this tab's choice. */ }
+    update();
+  }
+  readPreference();
+  button.addEventListener('click',() => {
+    wallpaperPaused = !wallpaperPaused;
+    try { localStorage.setItem(wallpaperSetting,wallpaperPaused ? 'paused' : 'auto'); } catch {}
+    update();
+  },opts);
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    update();
+  });
+  observer.observe(cover);
+  observer.observe(weather);
+  document.addEventListener('visibilitychange',update,opts);
+  reducedMotion.addEventListener('change',update,opts);
+  connection?.addEventListener('change',update,opts);
+  window.addEventListener('storage',event => {
+    if (event.key === wallpaperSetting || event.key === null) readPreference();
+  },opts);
+  return () => { observer.disconnect(); events.abort(); };
 }
 
 export function nextOpenSlot(state, clock) {
