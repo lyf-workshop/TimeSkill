@@ -7,7 +7,7 @@ import { sha256Hex } from './lib/sha256.mjs';
 import ICAL from '../shared/ical.mjs';
 import { createState, runTool } from '../shared/timeagent.mjs';
 import { webWorkspace } from '../shared/web-workspace.mjs';
-import { materializeSchedule, normalizeTerm } from './lib/schedule.mjs';
+import { materializeSchedule, normalizeCourse, normalizeTerm } from './lib/schedule.mjs';
 
 const zone = 'Asia/Shanghai';
 const today = localDay(new Date(), zone);
@@ -21,6 +21,7 @@ const firstDay = byId('first-day');
 const termWeeks = byId('term-weeks');
 
 let proposed = [];
+let documentKey = '';
 const workspace = webWorkspace(location.search, document.querySelector('meta[name=timeagent-mode]').content === 'personal');
 const { personal, storage } = workspace;
 if (workspace.query) {
@@ -55,8 +56,10 @@ async function pdfContent(blob) {
   const { getDocument, GlobalWorkerOptions } = await import('./vendor/pdf/pdf.min.mjs');
   const asset = (name) => new URL(`./vendor/pdf/${name}`, import.meta.url).href;
   GlobalWorkerOptions.workerSrc = asset('pdf.worker.min.mjs');
+  const data = new Uint8Array(await blob.arrayBuffer());
+  const sourceHash = sha256Hex(data);
   const job = getDocument({
-    data: new Uint8Array(await blob.arrayBuffer()),
+    data,
     isEvalSupported: false,
     cMapUrl: asset('cmaps/'),
     cMapPacked: true,
@@ -80,7 +83,7 @@ async function pdfContent(blob) {
     }
     const text = matrix.map(textOf).join('\n\n').trim();
     if (!text) throw new Error('PDF 中没有可读取的文字层，请使用教务系统的原始 PDF。');
-    return { matrix, text, pages: pdf.numPages };
+    return { matrix, text, pages: pdf.numPages, sourceHash };
   } finally {
     await job.destroy();
   }
@@ -126,6 +129,9 @@ function reviewCourses(parsed, sample) {
       inputField('教室', 'text', course.location, 'location', { maxlength: 220 }),
       details,
     );
+    checked.addEventListener('change', () => {
+      for (const field of group.querySelectorAll('input:not([type="checkbox"]),select')) field.disabled = !checked.checked;
+    });
     return group;
   });
   byId('course-review').replaceChildren(...courseFields);
@@ -149,27 +155,34 @@ function reviewCourses(parsed, sample) {
   ].join(' ');
 }
 
-async function readCoursePdf(filePromise, { sample = false } = {}) {
+async function readCoursePdf(filePromise, { sample = false, trigger } = {}) {
   const controls = byId('read-form').querySelectorAll('input, button');
+  trigger?.setAttribute('aria-busy','true');
   controls.forEach((control) => {
     control.disabled = true;
   });
-  reviewForm.hidden = true;
+  const hadDraft = !reviewForm.hidden;
+  reviewForm.inert = true;
+  byId('outcome').hidden = true;
   status('import-status', '正在读取课表…');
   try {
-    const { matrix, text, pages } = await pdfContent(await filePromise);
+    const { matrix, text, pages, sourceHash } = await pdfContent(await filePromise);
     const parsed = inferIntake(text, 'schedule', { matrix, timeZone: zone });
-    proposed = parsed.courses;
-    if (!proposed.length) throw new Error(parsed.ambiguities[0]?.message || '未识别到课程。');
+    if (!parsed.courses.length) throw new Error(parsed.ambiguities[0]?.message || '未识别到课程。');
     reviewCourses(parsed, sample);
+    proposed = parsed.courses;
+    documentKey = sourceHash;
     reviewForm.hidden = false;
     status('import-status', `已读取 ${pages} 页，识别 ${proposed.length} 条课程安排。`);
   } catch (error) {
-    status('import-status', error.message, true);
+    status('import-status', error.message + (hadDraft ? ' 已保留上一份核对内容。' : ''), true);
   } finally {
+    reviewForm.inert = false;
     controls.forEach((control) => {
       control.disabled = false;
     });
+    trigger?.removeAttribute('aria-busy');
+    if (trigger && document.activeElement === document.body) (reviewForm.hidden ? trigger : firstDay).focus();
   }
 }
 
@@ -214,6 +227,50 @@ function downloadAppleCourses(events, courses, startDate) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function legacyCourses() {
+  let previous;
+  if (personal) {
+    const response = await fetch('/api/timeagent/state');
+    if (!response.ok) throw new Error(response.status === 401 ? '请先返回个人工作台解锁，再回到此页确认导入。' : '读取既有课程失败，请重试。');
+    previous = (await response.json()).state;
+  } else previous = JSON.parse(localStorage.getItem(storage) || 'null');
+  const families = new Map();
+  for (const event of previous?.events || []) {
+    const id = /^course:(course-[a-f0-9]{32}):\d{4}-\d\d-\d\d@timeagent\.course$/.exec(event.uid || '')?.[1];
+    if (!id || event.readOnly || event.type !== 'course') continue;
+    if (!families.has(id)) families.set(id,[]);
+    families.get(id).push(event);
+  }
+  return families;
+}
+
+// Older imports used a hash of the complete week list. Recover that exact hash
+// from the stored runs, so a matching title alone never adopts another course.
+function matchingLegacyCourse(course, term, families, original) {
+  if (!families.size) return;
+  const shapes = [course];
+  // An earlier import may have accepted the extracted row before the user corrected it.
+  try { shapes.push(normalizeImportedCourse(original,term)); } catch { /* The PDF row needed manual review. */ }
+  const candidates = [];
+  for (const [id,events] of families) {
+    const relevant = shapes.filter(shape => events.every(event => event.title === shape.title &&
+      [course.location,original.location || ''].includes(event.location)));
+    if (!relevant.length) continue;
+    if (relevant.some(shape => shape.id === id)) { candidates.push(id); continue; }
+    const weeks = new Set();
+    for (const event of events) {
+      const first = event.start.slice(0,10), last = event.repeat === 'weekly' ? event.until : first;
+      if (!last || first < term.startDate || last > term.endDate) continue;
+      for (let day = first; day <= last; day = shiftDay(day,7)) {
+        weeks.add(1 + Math.floor((Date.parse(day) - Date.parse(term.startDate)) / (7 * 86400000)));
+      }
+    }
+    if (weeks.size && relevant.some(shape => normalizeCourse({...shape,id:undefined,weeks:[...weeks]},term).id === id)) candidates.push(id);
+  }
+  if (candidates.length > 1) throw new Error('存在多个旧版课程系列，请先在日历核对重复记录后再导入。');
+  return candidates[0];
+}
+
 async function confirmCourses(exportForApple) {
   const startDate = firstDay.value;
   const length = Number(termWeeks.value);
@@ -233,10 +290,12 @@ async function confirmCourses(exportForApple) {
     slots,
   });
   const imported = new Map();
+  const legacyByCourse = new Map();
   const rows = [...byId('course-review').querySelectorAll('[data-course]')].filter(
     (row) => row.querySelector('input[type=checkbox]').checked,
   );
   if (!rows.length) throw new Error('请选择至少一条课程。');
+  const families = exportForApple ? new Map() : await legacyCourses();
   for (const row of rows) {
     const index = Number(row.dataset.course);
     const get = (name) => row.querySelector(`[name=${name}]`).value;
@@ -259,7 +318,12 @@ async function confirmCourses(exportForApple) {
         },
         nextTerm,
       );
-      imported.set(course.id, course);
+      if (!exportForApple) {
+        const legacy = matchingLegacyCourse(course,nextTerm,families,proposed[index]);
+        course.id = 'pdf-' + sha256Hex(JSON.stringify([documentKey,startDate,index]));
+        if (legacy) legacyByCourse.set(course.id,legacy);
+      }
+      imported.set(course.id,course);
     } catch (error) {
       throw new Error(`第 ${index + 1} 条课程：${error.message}`);
     }
@@ -277,6 +341,7 @@ async function confirmCourses(exportForApple) {
   const calendar = new ICAL.Component('vcalendar');
   calendar.addPropertyWithValue('version', '2.0');
   calendar.addPropertyWithValue('prodid', '-//TimeSkill//Campus PDF//ZH');
+  calendar.addPropertyWithValue('x-timeagent-course-review','2');
   // Consecutive weeks are one series. Disjoint teaching weeks stay disjoint.
   const byCourse = new Map();
   for (const event of events) {
@@ -285,11 +350,14 @@ async function confirmCourses(exportForApple) {
   }
   for (const meetings of byCourse.values()) {
     let session = [];
+    let run = 0;
     function append() {
       if (!session.length) return;
       const first = session[0];
       const row = new ICAL.Component('vevent');
-      row.addPropertyWithValue('uid', first.id + '@timeagent.course');
+      row.addPropertyWithValue('uid', first.courseId + '-' + run++ + '@timeagent.course');
+      const legacy = legacyByCourse.get(first.courseId);
+      if (legacy) row.addPropertyWithValue('x-timeagent-legacy-course',legacy);
       row.addPropertyWithValue('summary', first.title);
       row.addPropertyWithValue('location', first.location || '');
       row.addPropertyWithValue('x-timeagent-type', 'course');
@@ -308,7 +376,7 @@ async function confirmCourses(exportForApple) {
     }
     append();
   }
-  const args = { text: calendar.toString() };
+  const args = { text: calendar.toString(), replacePdfCourses:true };
   let saved;
   if (personal) {
     const response = await fetch('/api/timeagent/tool', {
@@ -345,7 +413,7 @@ async function confirmCourses(exportForApple) {
 
 byId('read-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  void readCoursePdf(Promise.resolve(byId('pdf-file').files[0]));
+  void readCoursePdf(Promise.resolve(byId('pdf-file').files[0]),{trigger:event.submitter});
 });
 byId('try-sample').addEventListener('click', () => {
   void readCoursePdf(
@@ -353,12 +421,16 @@ byId('try-sample').addEventListener('click', () => {
       if (!response.ok) throw new Error('示例课表暂时无法加载。');
       return response.blob();
     }),
-    { sample: true },
+    { sample: true, trigger:byId('try-sample') },
   );
 });
 reviewForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (reviewForm.inert) return;
+  reviewForm.inert = true;
+  byId('read-form').inert = true;
   const buttons = reviewForm.querySelectorAll('button[type=submit]');
+  event.submitter?.setAttribute('aria-busy','true');
   buttons.forEach(button => { button.disabled = true; });
   byId('outcome').hidden = true;
   try {
@@ -366,7 +438,11 @@ reviewForm.addEventListener('submit', async (event) => {
   } catch (error) {
     status('import-status', error.message, true);
   } finally {
+    reviewForm.inert = false;
+    byId('read-form').inert = false;
     buttons.forEach(button => { button.disabled = false; });
+    event.submitter?.removeAttribute('aria-busy');
+    if (document.activeElement === document.body) event.submitter?.focus({preventScroll:true});
   }
 });
 byId('read-form')

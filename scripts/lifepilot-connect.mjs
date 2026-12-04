@@ -62,7 +62,7 @@ function printUsage() {
     'npm run connect -- --calendar local|icloud|google --set-default [--json]\n' +
     '日历操作可用 --client codex|openclaw|claude|gemini|qoder 指定当前 Agent\n' +
     'npm run connect -- --open-workbench [--json]（首页），--open-workbench-calendar 打开日历\n' +
-    'npm run connect -- --workbench-link [--page home|calendar] [--browser-location auto|same-device|remote] [--login-minutes 1..15] [--client codex|openclaw|claude|gemini|qoder] [--json]\n' +
+    'npm run connect -- --workbench-link [--page home|calendar|approvals|connections] [--approval-id ID|--provider APP] [--browser-location auto|same-device|remote] [--login-minutes 1..15] [--client codex|openclaw|claude|gemini|qoder] [--json]\n' +
     'npm run connect -- --workbench-info --client codex|openclaw|claude|gemini|qoder [--workspace-id UUID] --json\n' +
     'npm run connect -- --open-workbench --workspace-id UUID [--ssh HOST] [--container NAME] --remote-project /absolute/path [--local-port PORT]\n' +
     'npm run connect -- --calendar icloud --use-saved-password-for <同一 Apple 账户的邮箱>\n' +
@@ -75,6 +75,7 @@ try {
     client: { type: 'string' },
     'workbench-info': { type: 'boolean' }, 'workspace-id': { type: 'string' }, ssh: { type: 'string' },
     'workbench-link': { type: 'boolean' }, page: { type: 'string' }, 'browser-location': { type: 'string' }, 'login-minutes': { type: 'string' },
+    'approval-id': { type: 'string' }, provider: { type: 'string' },
     container: { type: 'string' }, 'remote-project': { type: 'string' }, 'local-port': { type: 'string' },
     'copy-workbench-key': { type: 'boolean' }, 'open-workbench': { type: 'boolean' }, 'open-workbench-calendar': { type: 'boolean' }, 'use-saved-password-for': { type: 'string' },
     open: { type: 'boolean' }, wait: { type: 'boolean' }, reconnect: { type: 'boolean' }, status: { type: 'boolean' }, 'set-default': { type: 'boolean' },
@@ -93,8 +94,8 @@ try {
            !(opening && remote && values['remote-project'] && values['workspace-id'])) {
     throw new Error('远程打开工作台需指定 --open-workbench（或日历的 --open-workbench-calendar）、--workspace-id、--remote-project 以及 --ssh 或 --container。');
   } else if (values['workspace-id']!==undefined && !(opening || info || link)) throw new Error('--workspace-id 用于查询或打开工作台。');
-  else if ((values.page !== undefined || values['browser-location'] !== undefined || values['login-minutes'] !== undefined) && !link)
-    throw new Error('--page、--browser-location 和 --login-minutes 用于 --workbench-link。');
+  else if (['page','browser-location','login-minutes','approval-id','provider'].some(key => values[key] !== undefined) && !link)
+    throw new Error('--page、--browser-location、--login-minutes、--approval-id 和 --provider 用于 --workbench-link。');
   else if (values.all && (calendar !== 'icloud' || values.open || values.status || values.reconnect || useSavedPasswordFor !== undefined)) {
     throw new Error('读取已授权账户的全部日历请使用 --calendar icloud --all，可加 --set-default。');
   }
@@ -114,7 +115,7 @@ try {
     const { managedIntegrationIds } = await import('../src/server/onboarding-integrations.mjs');
     if (!managedIntegrationIds.includes(values.app)) throw new Error(`请选择 ${managedIntegrationIds.join('、')}。`);
     const { url } = await ensureOnboardingService();
-    const result = { app: values.app, url: `${url}/?connect=${values.app}#integrations`, status: 'awaiting-authorization' };
+    const result = { app: values.app, url: `${url}/#connections/${values.app}`, status: 'awaiting-authorization' };
     if (values.json) console.log(JSON.stringify(result));
     else console.log(`请打开本机授权页 ${result.url} 完成连接。`);
   } else if (calendar) {
@@ -137,6 +138,7 @@ try {
     if (minutes !== undefined && !/^(?:[1-9]|1[0-5])$/.test(minutes)) throw new Error('--login-minutes 需要 1 至 15 的整数。');
     const result = await requestWorkbenchLink({
       client: values.client, page: values.page, browserLocation: values['browser-location'], expected: values['workspace-id'],
+      approvalId: values['approval-id'], provider: values.provider,
       loginMinutes: minutes === undefined ? undefined : Number(minutes),
     });
     console.log(values.json ? JSON.stringify(result) : result.url);

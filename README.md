@@ -54,7 +54,7 @@ npm start
 - 个人工作台使用 SQLite 和独立访问令牌，网页与 Agent 读写同一工作区。启动个人模式、解锁以及为不同 Agent 设置权限的步骤见安装指南。已授权的本地日历工具可以直接修改本地工作区，第三方写入沿用审批机制。[接口与数据](docs/guides/tools.md)
 - 原 LifePilot 工作台保留在 Node 实例的 [/classic/](http://127.0.0.1:4310/classic/)，提供扫描件 OCR、Google/iCloud 日历接入、跨应用授权、长期记忆与反馈学习。旧客户端、环境变量和 MCP 服务名继续使用 `lifepilot`。[扩展功能逐项测试](docs/engineering/test-manual.md) · [第三方应用接入](docs/guides/onboarding.md)
 
-启用 iCloud 连接后，可以告诉 OpenClaw “以后组会放实验室日历”，也可以为某一次活动指定另一本。普通定时日程的创建与改期在个人工作台确认，Agent 从实际目标读回后报告；改期保留原日历和事件编号。[iCloud 操作与偏好](docs/guides/tools.md#openclaw-读写-icloud-普通日程)
+启用 iCloud 连接后，可以告诉 OpenClaw “以后组会放实验室日历”，也可以为某一次活动指定另一本。创建、改期或删除普通定时日程时，Agent 会在聊天里展示日历、标题和时间。你可以直接回复确认，也可以在个人工作台处理。执行后，Agent 会向 Apple 核对结果。要恢复原状，可在工作台的执行记录中撤回该操作。[iCloud 操作与偏好](docs/guides/tools.md#openclaw-读写-icloud-普通日程)
 
 ## 测试与发布
 

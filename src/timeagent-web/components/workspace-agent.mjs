@@ -33,7 +33,7 @@ function resultHtml(result,busy) {
     <strong>${esc(states[result.status] || '运行结果')}</strong><p>${esc(result.reply)}</p>
     ${eventSummary(proposal?.event || result.readback)}
     ${rows.length ? `<ul>${rows.slice(0,4).map(row => `<li>${esc(row.title || '空闲')} · ${esc(dateTime(row.start))}–${esc(row.end?.slice(11,16))}</li>`).join('')}</ul>` : ''}
-    ${proposal ? `<div class="workspace-agent-buttons">${action('agent-confirm','确认写入日历','check','primary small',busy ? 'disabled' : '')}
+    ${proposal ? `<div class="workspace-agent-buttons">${action('agent-confirm',busy ? '正在写入…' : '确认写入日历','check','primary small',busy ? 'disabled aria-busy="true"' : '')}
       ${action('agent-dismiss','取消','','small',busy ? 'disabled' : '')}</div>` : ''}
     ${traceRows(result.trace)}</div>`;
 }
@@ -55,17 +55,17 @@ export function workspaceAgentPanel(view,evidence,{personal,browser,hosted}) {
     content = `<form data-form="workspace-agent"><label class="workspace-agent-prompt" for="agent-instruction">日程指令</label>
       <textarea id="agent-instruction" name="instruction" rows="2" maxlength="1000" required placeholder="${example}" ${view.busy ? 'readonly' : ''}>${esc(view.draft)}</textarea>
       <div class="workspace-agent-submit"><small title="${esc(modelName)}">${esc(scope)}${modelName ? ' · '+esc(modelName) : ''}</small>
-      <button type="submit" class="btn primary small" ${view.busy || writePending ? 'disabled' : ''}>${ico('arrow',14)}${view.busy ? '运行中…' : '运行指令'}</button></div></form>`;
+      <button type="submit" class="btn primary small" ${view.busy || writePending ? 'disabled' : ''}>${ico('arrow',14)}${writePending ? '等待确认' : view.busy ? '运行中…' : '运行指令'}</button></div></form>`;
   } else {
     const description = browser ? '这里的日程与任务保存在当前浏览器。与 Agent 共用的工作台保存在个人服务上，可以用 ICS 迁入这份日历里的日程。' :
       view.checking ? '正在检查本机服务的模型连接。' :
       hosted ? (capability?.reason || '当前服务的模型暂不可用。') : '下方是 OpenClaw 把一句组会通知写入个人日历的实测。连接自己的 Agent 后，就可以在对话里安排日程、导入课表。';
     content = `<p class="workspace-agent-empty">${esc(description)}</p>
       <div class="workspace-agent-unavailable"><a class="text-link" href="#install">连接自己的 Agent ${ico('right',12)}</a>
-      ${hosted && !browser && !view.checking ? action('agent-status','重新检查','reset','small') : ''}</div>`;
+      ${hosted && !browser ? action('agent-status',view.checking ? '检查中…' : '重新检查','reset','small',view.checking ? 'disabled aria-busy="true"' : '') : ''}</div>`;
   }
   return `<section class="dash-panel workspace-agent" data-workspace-agent><header class="dash-head"><h2>${ico('terminal',18)}交给 Agent</h2>
-    <span class="workspace-agent-state ${available ? 'ready' : ''}" data-agent-status>${esc(status)}</span></header>
+    <span class="workspace-agent-state ${available ? 'ready' : ''}" data-agent-status role="status">${esc(status)}</span></header>
     <div class="workspace-agent-body">${content}
       ${view.error ? `<p class="workspace-agent-error" role="alert">${esc(view.error)}</p>` : ''}
       ${view.busy ? '<p class="workspace-agent-wait" role="status">正在处理指令，请稍候。</p>' : ''}

@@ -228,6 +228,10 @@ export async function serveTimeAgentAsset(req, res, path, mode, {temporary = fal
     return true;
   }
   if (key.endsWith('.html')) bytes = siteHtml(bytes, mode, undefined, assets, true);
+  if (key === 'index.html' && res.hasHeader('Content-Security-Policy')) {
+    const policy = res.getHeader('Content-Security-Policy');
+    res.setHeader('Content-Security-Policy', policy + "; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com");
+  }
   if (temporary && key === 'index.html')
     bytes = bytes.replace('</head>', '<meta name="timeagent-access" content="temporary"></head>');
   res.writeHead(200, {

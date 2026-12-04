@@ -49,9 +49,10 @@ function showResult(result) {
   }));
   show('selection', '已从 Apple 读取到以下日历。选定后，下次会自动沿用。');
 }
-async function submit(action, data) {
+async function submit(action, data, trigger) {
   if (busy) return;
   busy = true;
+  trigger?.setAttribute('aria-busy','true');
   document.querySelectorAll('button').forEach(button => { button.disabled = true; });
   el('message').textContent = action === 'skip' ? '' : action === 'discover' ? '正在向 Apple 读取日历…' : '正在验证所选日历…';
   try {
@@ -67,20 +68,26 @@ async function submit(action, data) {
   finally {
     busy = false;
     document.querySelectorAll('button').forEach(button => { button.disabled = false; });
+    trigger?.removeAttribute('aria-busy');
+    if (document.activeElement === document.body) {
+      const next = trigger && !trigger.closest('[hidden]') ? trigger :
+        document.querySelector('#selection:not([hidden]) input') || document.querySelector('main > a.help-link');
+      next?.focus({preventScroll:true});
+    }
   }
 }
-el('reuse').onclick = () => submit('discover', { saved: true });
-el('skip').onclick = () => submit('skip', {});
+el('reuse').onclick = event => submit('discover', { saved: true }, event.currentTarget);
+el('skip').onclick = event => submit('skip', {}, event.currentTarget);
 el('switch').onclick = () => { show('credentials', '输入要连接的 Apple 账户。'); el('email').focus(); };
 el('back').onclick = firstStep;
 el('credentials').onsubmit = event => {
   event.preventDefault();
-  void submit('discover', { email: el('email').value.trim(), password: el('password').value });
+  void submit('discover', { email: el('email').value.trim(), password: el('password').value }, event.submitter);
 };
 el('selection').onsubmit = event => {
   event.preventDefault();
   const selected = el('selection').querySelector('input:checked');
-  if (selected && attempt) void submit('select', { attempt, ...(selected.value === '*' ? { scope: 'all' } : { index: Number(selected.value) }) });
+  if (selected && attempt) void submit('select', { attempt, ...(selected.value === '*' ? { scope: 'all' } : { index: Number(selected.value) }) }, event.submitter);
 };
 try {
   await beginCalendarSession();

@@ -45,7 +45,7 @@ export function normalizeEvent(input) {
   if (input.allDay && (!start.endsWith('T00:00') || !end.endsWith('T00:00'))) invalid('全天日程的开始和结束时间均须为午夜。');
   return { id: input.id, title, start, end, type: input.type ?? 'personal', location: input.location?.trim() ?? '',
     fixed: input.fixed ?? true, repeat, until: repeat === 'none' ? null : until, allDay: input.allDay ?? false,
-    ...(input.categoryId && {categoryId: input.categoryId}),
+    ...(input.transparent && {transparent:true}), ...(input.categoryId && {categoryId: input.categoryId}),
     ...(input.sourceKey && {sourceKey: input.sourceKey}), ...(input.uid && {uid: input.uid}) };
 }
 
@@ -128,17 +128,20 @@ export function eventPage(state,args) {
 }
 
 export function conflictReport(state, args) {
+  const bounds = range(state,args);
   const events=[], conflicts=[];
   let active=[], truncated=false;
   for (const b of occurrences(state,args)) {
     if (args.ignoreId && (b.id === args.ignoreId || b.seriesId === args.ignoreId)) continue;
+    if (b.transparent) continue;
     if (events.length < 500) events.push(b);
     else truncated=true;
     active=active.filter(a=>a.end>b.start);
     for (const a of active) {
       if (conflicts.length === 500) return {events,conflicts,truncated:true};
       conflicts.push({ id: a.id, otherId: b.id, title: a.title, otherTitle: b.title,
-        start: b.start, end: a.end < b.end ? a.end : b.end });
+        start: b.start < bounds.start ? bounds.start : b.start,
+        end: [a.end,b.end,bounds.end].sort()[0] });
     }
     active.push(b);
   }
@@ -191,6 +194,7 @@ export function freeWindows(state, args, includeBlocks = true, protectedPeriods 
   }
   for (const items of includeBlocks ? [state.events,state.blocks] : [state.events]) {
     for (const event of items) {
+      if (event.transparent) continue;
       const span=occurrenceRange(event,from,to);
       if (!span) continue;
       for (let at=span.start; at<span.limit; at+=span.period) {
@@ -294,7 +298,7 @@ export function planRemaining(state, from) {
   const protectedPeriods=weeklyRuleWindows(state,{start,end});
   const ruleNotes=weeklyRuleNotes(protectedPeriods);
   const kept = state.blocks.filter(b => b.start < start && (b.end <= start ||
-    !listEvents(state, {start, end:b.end, includeBlocks:false}).length)).map(b => {
+    !listEvents(state, {start, end:b.end, includeBlocks:false}).some(event => !event.transparent))).map(b => {
     if (b.end<=start) return b;
     const due=state.tasks.find(task => task.id===b.taskId)?.dueAt ?? b.end;
     const hard=protectedPeriods.find(period => period.start<b.end && period.end>start);

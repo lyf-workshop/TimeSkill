@@ -42,6 +42,28 @@ test('a known local device and a permanent personal domain can open without any 
   } finally { await links.close(); }
 });
 
+test('proposal and connection links target a local detail without starting a relay', async t => {
+  const { links, counts } = fixture({ publicOrigin: 'https://workspace.example.org' });
+  t.after(() => links.close());
+  for (const [page, detail, suffix] of [
+    ['approvals', { approvalId: 'a-123' }, 'a-123'],
+    ['connections', { provider: 'google-calendar' }, 'google-calendar'],
+  ]) {
+    const local = await links.open({ page, ...detail, browserLocation: 'same-device' });
+    const address = new URL(local.url);
+    assert.equal(address.origin, 'http://127.0.0.1:4431');
+    assert(address.hash.endsWith('&view=' + page + '/' + suffix));
+    for (const browserLocation of ['auto', 'remote']) {
+      await assert.rejects(links.open({ page, ...detail, browserLocation }), /部署设备/);
+    }
+  }
+  for (const input of [{page:'home',approvalId:'a'}, {page:'approvals',approvalId:'a/b'},
+    {page:'connections',provider:null}, {page:'connections',approvalId:'a'}]) {
+    await assert.rejects(links.open({ ...input, browserLocation:'same-device' }), /目标页面/);
+  }
+  assert.equal(counts.gateways, 0);
+});
+
 test('polling shares a pending route check and starts issuing independent tickets only when it succeeds', async () => {
   let ready;
   const barrier = new Promise(resolve => { ready = resolve; });

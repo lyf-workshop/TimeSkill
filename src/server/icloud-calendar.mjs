@@ -27,8 +27,11 @@ const destination = string('从当前账户发现的具体日历 ID', 2048);
 const resource = string('从原日历查询结果取得的 resourceId（含文件后缀）', 2048);
 const eventFields = { accountId: string('本次发现返回的账户编号', 80), calendarId: destination, ...range,
   title: string('日程标题', 240), location: string('日程地点', 500) };
-const updateFields = { ...eventFields, resourceId: resource, uid: string('原事件 UID'), etag: string('原事件强 ETag') };
-const originalIdentity = ['accountId', 'calendarId', 'resourceId', 'uid', 'etag'];
+const identityFields = { accountId: eventFields.accountId, calendarId: destination, resourceId: resource,
+  uid: string('原事件 UID'), etag: string('原事件强 ETag') };
+const updateFields = { ...eventFields, ...identityFields };
+const originalIdentity = Object.keys(identityFields);
+const sourceApprovalId = string('同一 Agent 刚才成功写入这条日程的 approvalId', 80);
 
 export const icloudCalendarTools = [
   {
@@ -51,7 +54,13 @@ export const icloudCalendarTools = [
   {
     name: 'icloud_calendar_update', provider, write: true,
     description: '改期刚办好的日程，传上次成功的 approvalId 至 sourceApprovalId，再传新 start、end。其他日程先自行调用 icloud_calendar_list 获取原事件编号、UID 和 ETag。适用于无邀请的一次性定时日程。',
-    schema: { ...schema({ ...updateFields, sourceApprovalId: string('同一 Agent 刚才成功写入这条日程的 approvalId', 80) }, ['start', 'end']),
+    schema: { ...schema({ ...updateFields, sourceApprovalId }, ['start', 'end']),
+      anyOf: [{ required: ['sourceApprovalId'] }, { required: originalIdentity }] },
+  },
+  {
+    name: 'icloud_calendar_delete_event', provider, write: true,
+    description: '提议删除原日历中的单次定时普通日程。传先前写入成功的 sourceApprovalId，或从原日历查询取得账户、日历、资源、UID 和强 ETag。用户确认后删除并核实原资源已不存在。',
+    schema: { ...schema({ ...identityFields, sourceApprovalId }),
       anyOf: [{ required: ['sourceApprovalId'] }, { required: originalIdentity }] },
   },
 ];
@@ -68,6 +77,10 @@ const schemas = new Map([
   ...icloudCalendarTools.map(tool => [tool.name, tool.schema]),
   ['icloud_calendar_create', schema({ ...eventFields, eventId: string('服务端提案写入标识', 64) }, ['accountId', 'calendarId', 'title', 'start', 'end', 'eventId'])],
   ['icloud_calendar_update', schema(updateFields, [...originalIdentity, 'start', 'end'])],
+  ['icloud_calendar_delete_event', schema(identityFields, originalIdentity)],
+  ['icloud_calendar_restore_event', schema({ ...identityFields, restoreMode: string('恢复方式', 12),
+    expectedEtag: identityFields.etag, originalIcs: string('撤回前保存的完整原始日程', maxBodyBytes) },
+    [...originalIdentity, 'restoreMode', 'originalIcs'])],
   ['icloud_calendar_get', schema({ calendarId: destination, resourceId: resource }, ['calendarId', 'resourceId'])],
   ['banxing_icloud_focus_publish', publishSchema], ['icloud_calendar_delete', deleteSchema],
 ]);
@@ -296,13 +309,13 @@ function calendarTimeZone(props) {
 
 function calendarPrivileges(props) {
   const node = nodeNamed(props, DAV, 'current-user-privilege-set');
-  if (!node) return { canWrite: null, canCreate: null, canUpdate: null };
+  if (!node) return { canWrite: null, canCreate: null, canUpdate: null, canDelete: null };
   const names = new Set(nodesNamed(node, DAV, 'privilege').flatMap(privilege =>
     privilege.children.filter(child => child.namespace === DAV).map(child => child.name)));
   const write = names.has('all') || names.has('write');
   const canCreate = write || names.has('bind');
   const canUpdate = write || names.has('write-content');
-  return { canWrite: canCreate, canCreate, canUpdate };
+  return { canWrite: canCreate, canCreate, canUpdate, canDelete: write || names.has('unbind') };
 }
 
 async function findPrincipal(client, address) {
@@ -610,7 +623,7 @@ function resourceAddress(calendarId, resourceId) {
 }
 
 // Modify only simple VEVENT resources. Calendar invitations and recurrence instances carry
-// scheduling semantics that a whole-resource PUT cannot safely infer from an expanded REPORT.
+// scheduling semantics that a whole-resource change cannot safely infer from an expanded REPORT.
 function ordinaryComponent(document) {
   const events = document.getAllSubcomponents('vevent');
   if (document.name !== 'vcalendar' || document.hasProperty('method') || events.length !== 1
@@ -627,23 +640,26 @@ function ordinaryComponent(document) {
   return event;
 }
 
-async function readOrdinary(client, calendar, resourceId) {
-  const { response } = await client.request(resourceAddress(calendar.id, resourceId), { exactAddress: true });
-  const body = await readBody(response);
-  const etag = strongEtag(response.headers.get('ETag'));
-  if (!etag) throw davError('Apple 未返回可核对的日程版本，请重新读取原事件。');
-  let document, event;
+function parseOrdinary(body) {
   try {
-    document = new ICAL.Component(ICAL.parse(body));
-    event = ordinaryComponent(document);
+    const document = new ICAL.Component(ICAL.parse(body));
+    return { document, event: ordinaryComponent(document) };
   } catch (error) {
     if (error instanceof IcloudDavError) throw error;
     throw davError('Apple 返回的日程格式无法核对。');
   }
+}
+
+async function readOrdinary(client, calendar, resourceId) {
+  const { response } = await client.request(resourceAddress(calendar.id, resourceId), { exactAddress: true, headers: { 'Cache-Control': 'no-cache' } });
+  const body = await readBody(response);
+  const etag = strongEtag(response.headers.get('ETag'));
+  if (!etag) throw davError('Apple 未返回可核对的日程版本，请重新读取原事件。');
+  const { document, event } = parseOrdinary(body);
   const id = decodeURIComponent(resourceId).replace(/\.ics$/i, '');
   const entry = calendarEvent(event, event.startDate, event.endDate, id, etag, calendar.timeZone, client.username, false);
   if (!entry) throw davError('无法核对日程的时间。');
-  return { document, event, data: { ...entry, calendarId: calendar.id, calendarName: calendar.name, resourceId } };
+  return { body, document, event, data: { ...entry, calendarId: calendar.id, calendarName: calendar.name, resourceId } };
 }
 
 export function icloudEventIdentity(name, args) {
@@ -651,11 +667,53 @@ export function icloudEventIdentity(name, args) {
   return { resourceId: args.resourceId, uid: args.uid };
 }
 
+async function readOriginalVersion(client, calendar, args) {
+  if (!strongEtag(args.etag)) throw davError('请先查询原日程的当前版本。');
+  const original = await readOrdinary(client, calendar, args.resourceId);
+  if (original.data.uid !== args.uid || original.data.etag !== args.etag) {
+    throw davError('原日程标识或版本已变化，请重新查询。', { httpStatus: 412 });
+  }
+  return original;
+}
+
+const isAbsent = error => error.httpStatus === 404 || error.httpStatus === 410;
+
+function restoreInstruction(accountId, original, expectedEtag) {
+  const { calendarId, resourceId, uid, etag } = original.data;
+  return { name: 'icloud_calendar_restore_event', args: { accountId, calendarId, resourceId, uid, etag,
+    restoreMode: expectedEtag ? 'replace' : 'recreate', ...(expectedEtag && { expectedEtag }), originalIcs: original.body } };
+}
+
+async function deleteOrdinary(client, calendar, args) {
+  if (calendar.canDelete !== true) throw davError('Apple 未确认对这本日历的删除权限。');
+  const address = resourceAddress(calendar.id, args.resourceId);
+  let original;
+  try {
+    original = await readOriginalVersion(client, calendar, args);
+    const { response } = await client.request(address, { method: 'DELETE', exactAddress: true, headers: { 'If-Match': args.etag } });
+    await response.body?.cancel().catch(() => {});
+    if (![200, 202, 204].includes(response.status)) throw davError('Apple 未明确确认删除请求，请核对原日历。', { uncertain: true });
+  } catch (error) {
+    if (isAbsent(error)) throw davError('原日程已不存在，本次没有删除日程。', { httpStatus: error.httpStatus });
+    if (error.httpStatus === 412) throw davError('原日程标识或版本已变化。请重新查询后提交删除。', { httpStatus: 412 });
+    throw error;
+  }
+
+  try {
+    const { response } = await client.request(address, { exactAddress: true, headers: { 'Cache-Control': 'no-cache' } });
+    await response.body?.cancel().catch(() => {});
+  } catch (error) {
+    if (isAbsent(error)) return { data: { ...original.data, deleted: true, verified: true }, undo: restoreInstruction(args.accountId, original) };
+    throw davError('已提交删除，但无法核实原资源是否仍存在。请查询原日历。', { httpStatus: error.httpStatus, uncertain: true });
+  }
+  throw davError('已提交删除，但原资源仍可读取。请查询原日历。', { uncertain: true });
+}
+
 async function writeOrdinary(client, calendar, name, args, window) {
   const creating = name === 'icloud_calendar_create';
   if ((creating ? calendar.canCreate : calendar.canUpdate) !== true) throw davError('Apple 未确认对这本日历的写入权限。');
   const { resourceId, uid } = icloudEventIdentity(name, args);
-  let document, event;
+  let document, event, original;
   if (creating) {
     document = new ICAL.Component('vcalendar');
     document.addPropertyWithValue('version', '2.0');
@@ -664,9 +722,7 @@ async function writeOrdinary(client, calendar, name, args, window) {
     event.uid = uid;
     document.addSubcomponent(event.component);
   } else {
-    if (!strongEtag(args.etag)) throw davError('请先查询原日程的当前版本。');
-    const original = await readOrdinary(client, calendar, resourceId);
-    if (original.data.uid !== uid || original.data.etag !== args.etag) throw davError('原日程标识或版本已变化，请重新查询。', { httpStatus: 412 });
+    original = await readOriginalVersion(client, calendar, args);
     ({ document, event } = original);
   }
   if (args.title !== undefined) event.summary = args.title;
@@ -680,27 +736,76 @@ async function writeOrdinary(client, calendar, name, args, window) {
     event.sequence = (event.sequence ?? 0) + 1;
   }
   const guard = creating ? { 'If-None-Match': '*' } : { 'If-Match': args.etag };
-  let created = creating;
+  const submittedBody = document.toString() + '\r\n';
+  let writeResponse;
   try {
     const { response } = await client.request(resourceAddress(calendar.id, resourceId), { method: 'PUT', exactAddress: true,
-      headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...guard }, body: document.toString() + '\r\n' });
+      headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...guard }, body: submittedBody });
     await response.body?.cancel().catch(() => {});
+    if (![200, 201, 204].includes(response.status)) throw davError('Apple 未明确确认写入结果，请核对原日历。', { uncertain: true });
+    writeResponse = response;
   } catch (error) {
-    if (creating && [409, 412].includes(error.httpStatus)) created = false;
-    else if (!creating && error.httpStatus === 412) throw davError('写入前日程已被修改，请重新查询。', { httpStatus: 412 });
-    else throw error;
+    if (!creating && error.httpStatus === 412) throw davError('写入前日程已被修改，请重新查询。', { httpStatus: 412 });
+    if (!creating || ![409, 412].includes(error.httpStatus)) throw error;
   }
   let actual;
   try {
     actual = await readOrdinary(client, calendar, resourceId);
   } catch (error) {
-    throw davError('无法从目标 iCloud 日历读回并核对日程。', { uncertain: created || !creating, httpStatus: error.httpStatus });
+    throw davError('无法从目标 iCloud 日历读回并核对日程。', { uncertain: Boolean(writeResponse), httpStatus: error.httpStatus });
   }
   if (actual.data.uid !== uid || actual.data.start !== window.start || actual.data.end !== window.end
       || actual.event.summary !== event.summary || actual.event.location !== event.location) {
-    throw davError('iCloud 日程与确认的内容不同，请查询原日历。', { uncertain: created || !creating, httpStatus: 409 });
+    throw davError('iCloud 日程与确认的内容不同，请查询原日历。', { uncertain: Boolean(writeResponse), httpStatus: 409 });
   }
-  return { data: actual.data, created };
+  const created = creating && writeResponse?.status === 201;
+  if (created || original) {
+    const acceptedEtag = strongEtag(writeResponse.headers.get('ETag'));
+    const matchesWrite = acceptedEtag ? acceptedEtag === actual.data.etag : actual.body === submittedBody ||
+      componentSignature(document.toJSON()) === componentSignature(actual.document.toJSON());
+    if (!matchesWrite) throw davError('写入后读到的日程版本已变化，请重新核对原日历。', { uncertain: true });
+  }
+  if (original) return { data: actual.data, created, undo: restoreInstruction(args.accountId, original, actual.data.etag) };
+  if (!created) return { data: actual.data, created };
+  return { data: actual.data, created, undo: { name: 'icloud_calendar_delete_event', args: {
+    accountId: args.accountId, calendarId: calendar.id, resourceId, uid, etag: actual.data.etag } } };
+}
+
+// CalDAV may reorder properties, parameters or sibling components when storing an ICS.
+function componentSignature([name, properties, components]) {
+  const fields = properties.map(([field, params, ...values]) =>
+    JSON.stringify([field, Object.entries(params).sort(([a], [b]) => a.localeCompare(b)), ...values]));
+  return JSON.stringify([name, fields.sort(), components.map(componentSignature).sort()]);
+}
+
+async function restoreOrdinary(client, calendar, args) {
+  const replacing = args.restoreMode === 'replace';
+  if (!strongEtag(args.etag) || (replacing ? !strongEtag(args.expectedEtag) : args.restoreMode !== 'recreate' || args.expectedEtag !== undefined)) {
+    throw davError('撤回记录缺少可核实的版本条件，请检查原日历。');
+  }
+  if ((replacing ? calendar.canUpdate : calendar.canCreate) !== true) throw davError('Apple 未确认恢复此日程所需的写入权限。');
+  const saved = parseOrdinary(args.originalIcs);
+  if (saved.event.uid !== args.uid) throw davError('撤回记录的原始日程 UID 不符。');
+  if (replacing) await readOriginalVersion(client, calendar, { ...args, etag: args.expectedEtag });
+  const guard = replacing ? { 'If-Match': args.expectedEtag } : { 'If-None-Match': '*' };
+  const address = resourceAddress(calendar.id, args.resourceId);
+  try {
+    const { response } = await client.request(address, { method: 'PUT', exactAddress: true,
+      headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...guard }, body: args.originalIcs });
+    await response.body?.cancel().catch(() => {});
+    if (![200, 201, 204].includes(response.status)) throw davError('Apple 未明确确认日程恢复结果，请核对原日历。', { uncertain: true });
+  } catch (error) {
+    if (error.httpStatus === 412) throw davError('原资源已被占用或修改，撤回未写入。请核对原日历。', { httpStatus: 412 });
+    throw error;
+  }
+  let actual;
+  try { actual = await readOrdinary(client, calendar, args.resourceId); }
+  catch (error) { throw davError('已提交恢复，但无法读回原日程。请核对原日历。', { uncertain: true, httpStatus: error.httpStatus }); }
+  if (actual.data.uid !== args.uid || (actual.body !== args.originalIcs &&
+      componentSignature(actual.document.toJSON()) !== componentSignature(saved.document.toJSON()))) {
+    throw davError('读回的日程与原始日程内容不同，请核对原日历。', { uncertain: true });
+  }
+  return { data: { ...actual.data, restored: true, verified: true } };
 }
 
 async function publish(client, calendar, args, window) {
@@ -787,7 +892,9 @@ export async function openIcloudCourseImport(env, fetch = globalThis.fetch) {
 
 export async function callIcloudCalendar(name, args, { env = process.env, fetch = globalThis.fetch } = {}) {
   validateArgs(name, args);
-  const ordinaryWrite = name === 'icloud_calendar_create' || name === 'icloud_calendar_update';
+  const deleting = name === 'icloud_calendar_delete_event';
+  const restoring = name === 'icloud_calendar_restore_event';
+  const ordinaryWrite = deleting || restoring || name === 'icloud_calendar_create' || name === 'icloud_calendar_update';
   const window = args.start && (ordinaryWrite ? icloudEventRange(args) : normalizedRange(args));
   const requestedZone = validTimeZone(args.timeZone);
   if (args.timeZone && !requestedZone) throw new Error('iCloud 日历时区须为有效的 IANA 标识。');
@@ -807,8 +914,11 @@ export async function callIcloudCalendar(name, args, { env = process.env, fetch 
   if (ordinary) {
     const calendar = calendars.find(item => item.id === args.calendarId);
     if (!calendar) throw davError('请使用当前 iCloud 账户中已发现的日历编号。');
-    const result = name === 'icloud_calendar_get' ? { data: (await readOrdinary(client, calendar, args.resourceId)).data }
-      : await writeOrdinary(client, calendar, name, args, window);
+    let result;
+    if (restoring) result = await restoreOrdinary(client, calendar, args);
+    else if (deleting) result = await deleteOrdinary(client, calendar, args);
+    else if (name === 'icloud_calendar_get') result = { data: (await readOrdinary(client, calendar, args.resourceId)).data };
+    else result = await writeOrdinary(client, calendar, name, args, window);
     result.data.accountId = accountId;
     return result;
   }

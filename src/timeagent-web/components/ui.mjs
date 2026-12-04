@@ -10,6 +10,7 @@ const glyphs = {
   calendar: 'M4 5h16v16H4z M8 3v5m8-5v5M4 11h16',
   tasks: 'M8 5h11v16H5V7M9 3h6v4H9z M8 13l2 2 4-4',
   play: 'M8 5l11 7-11 7z',
+  pause: 'M8 5v14M16 5v14',
   flow: 'M4 5h6v6H4z M14 14h6v6h-6z M7 11v5h7 M10 8h7v6',
   history: 'M3 10a9 9 0 1 1 1 7M3 4v6h6 M12 7v5l3 2',
   plug: 'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',
@@ -113,12 +114,25 @@ function select(label, name, options, value) {
     .map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`)
     .join('')}</select></label>`;
 }
-function toast(message) {
-  let el = document.getElementById('toast');
+function toast(message, action) {
+  const el = document.getElementById('toast');
   el.textContent = message;
   el.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (el.hidden = true), 4000);
+  if (!action) {
+    toast.timer = setTimeout(() => (el.hidden = true), 4000);
+    return;
+  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'toast-action';
+  button.textContent = action.label;
+  button.addEventListener('click', () => {
+    el.hidden = true;
+    el.replaceChildren();
+    action.run();
+  }, {once:true});
+  el.append(button);
 }
 export {
   calendarCategory,

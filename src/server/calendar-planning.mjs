@@ -221,7 +221,7 @@ export function assertCurrentPublication(state, snapshot, env) {
   })) throw new RequestError('所选时间块已变更、已发布或已开始，请根据最新计划重新提交。', 409);
 }
 
-export async function publishCalendarPlan(store, snapshot, env, call) {
+export async function publishCalendarPlan(store, snapshot, env, call, approvalId) {
   const { calendarId, workspaceId, blocks } = snapshot;
   const provider = selectCalendar(env, snapshot.provider ?? google.id);
   const label = snapshot.kind === 'course' ? '课程' : '专注时段';
@@ -239,9 +239,10 @@ export async function publishCalendarPlan(store, snapshot, env, call) {
         state.events = [...state.events.filter(previous => previous.id !== event.id), event];
         noteCalendarMutation(state, provider);
         rebuildPlan(state);
-        const undo = response.undo ? { kind: 'remote', ...response.undo } : null;
+        const binding = env.AGENT_MANAGED_PROVIDER_BINDINGS?.[provider.id];
+        const undo = response.undo ? { kind: 'remote', ...response.undo, ...(binding && {providerBinding: binding}) } : null;
         const eventLink = event.url ? ` ${event.url}` : '';
-        recordActivity(state, `发布${label}「${block.title}」`, `${response.created === false ? '已核对日历中存在此时段。' : `已写入 ${provider.name}。`}${eventLink}`, { kind: 'tool', undo });
+        recordActivity(state, `发布${label}「${block.title}」`, `${response.created === false ? '已核对日历中存在此时段。' : `已写入 ${provider.name}。`}${eventLink}`, { kind: 'tool', undo, approvalId });
       });
       result.published.push(block.eventId);
     } catch (error) {

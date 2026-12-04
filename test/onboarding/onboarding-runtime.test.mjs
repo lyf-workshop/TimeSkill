@@ -151,6 +151,63 @@ test('calendar preferences survive restart, preserve the previous single calenda
   }
 });
 
+test('a local operator selects saved calendar bindings, and a stale browser cannot select a replaced account', async () => {
+  const base = await realpath(tmpdir());
+  const root = await mkdtemp(join(base, 'lifepilot-managed-test-'));
+  const source = join(root, 'fixture.mjs');
+  const calls = join(root, 'calendar-calls');
+  let worker;
+  try {
+    const workspace = await getOnboardingState({root, port:0});
+    await writeFile(calls, '');
+    await writeFile(source, fixture + `
+      const testFetch = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (new URL(url).hostname !== '127.0.0.1') appendFileSync(${JSON.stringify(calls)}, '1');
+        return testFetch(url, options);
+      };`);
+    worker = isolatedWorker(root, source, join(root, 'feishu'), join(root, 'github'));
+    await ready(workspace, worker);
+    let cookie;
+    const request = (path, input) => fetch(workspace.url + '/api/' + path, {method:input ? 'POST' : 'GET',
+      headers:{'Content-Type':'application/json', ...(cookie && {Cookie:cookie})}, body:input && JSON.stringify(input)});
+    const choose = (provider, defaultBinding) => request('timeagent/calendar-default',{provider,defaultBinding});
+    assert.equal((await choose('local')).status, 401);
+    const session = await request('workbench/session',{token:workspace.settings.workbenchToken});
+    cookie = session.headers.get('set-cookie').split(';')[0];
+    const list = async () => (await request('timeagent/integrations')).json();
+    assert.deepEqual((await list()).calendarDefault,{canChoose:true,provider:null});
+    assert.equal((await choose('icloud-calendar','unknown')).status,409);
+    assert.equal((await choose('github')).status,400);
+    assert.equal((await choose('local')).status,200);
+    await ensureOnboardingService({root});
+    assert.equal((await (await request('timeagent/state?overview=1')).json()).overview.localCalendarSelected,true);
+    await saveOnboardingCalendar('google',{GOOGLE_ACCESS_TOKEN:'calendar-for-testing'},{root});
+    await saveOnboardingCalendar('icloud',{ICLOUD_CALENDAR_USERNAME:'test@example.invalid',ICLOUD_CALENDAR_APP_PASSWORD:'fixture',ICLOUD_CALENDAR_ID:'study'},{root});
+    const data = await list();
+    const google = data.integrations.find(item => item.id === 'google-calendar');
+    const icloud = data.integrations.find(item => item.id === 'icloud-calendar');
+    assert(google.defaultBinding && icloud.defaultBinding);
+    const before = await readFile(calls,'utf8');
+    for (const calendar of [icloud,google]) {
+      const response = await choose(calendar.id,calendar.defaultBinding);
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).calendarDefault.provider,calendar.id);
+      await ensureOnboardingService({root});
+      assert.equal((await list()).calendarDefault.provider,calendar.id);
+      assert.equal((await (await request('timeagent/state?overview=1')).json()).overview.localCalendarSelected,undefined);
+    }
+    assert.equal(await readFile(calls,'utf8'),before);
+    // Emulate the time between a concurrent account change on disk and its service reload.
+    await saveOnboardingCalendar('icloud',{ICLOUD_CALENDAR_USERNAME:'other@example.invalid',ICLOUD_CALENDAR_APP_PASSWORD:'fixture',ICLOUD_CALENDAR_ID:'work'},{root,reload:false});
+    assert.equal((await choose(icloud.id,icloud.defaultBinding)).status,409);
+    assert.equal((await readCalendarChoices({root})).preferred,'google');
+  } finally {
+    await stop(worker);
+    await clean(root,base);
+  }
+});
+
 test('a verified legacy runtime requests a restart without retrying or sending credentials', async () => {
   const base = await realpath(tmpdir());
   const root = await mkdtemp(join(base, 'lifepilot-managed-test-'));

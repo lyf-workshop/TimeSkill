@@ -5,6 +5,12 @@ export let launchNotice = '';
 export function hasLaunchTicket() { return Boolean(pending); }
 export function clearLaunchTicket() { pending = undefined; }
 
+function launchTarget(fragment) {
+  const match = fragment.match(/^#open-(calendar|workbench)=([^&]*)(?:&view=(approvals(?:\/[\w-]{1,80})?|connections(?:\/[a-z][a-z-]{0,39})?))?$/);
+  if (!match || (match[3] && match[1] !== 'workbench')) return;
+  return {destination: match[3] || (match[1] === 'calendar' ? 'calendar' : 'home'), ticket: match[2]};
+}
+
 function readLogin(value) {
   const input = value.trim();
   if (ticketPattern.test(input)) return { destination: location.hash === '#calendar' ? 'calendar' : 'home', ticket: input };
@@ -12,9 +18,9 @@ function readLogin(value) {
   try { address = new URL(input); } catch {}
   if (!address || address.origin !== location.origin || address.username || address.password || address.pathname !== '/')
     throw new Error('请粘贴这份工作台的完整登录链接，或 Agent 给你的 43 位一次性登录码。');
-  const match = address.hash.match(/^#open-(calendar|workbench)=([A-Za-z0-9_-]{43})$/);
-  if (!match) throw new Error('链接缺少完整的登录信息。请从 Agent 的原消息复制完整链接或一次性登录码。');
-  return { destination: match[1] === 'calendar' ? 'calendar' : 'home', ticket: match[2] };
+  const target = launchTarget(address.hash);
+  if (!target || !ticketPattern.test(target.ticket)) throw new Error('链接缺少完整的登录信息。请从 Agent 的原消息复制完整链接或一次性登录码。');
+  return target;
 }
 
 export async function enterWorkbench(value) {
@@ -42,10 +48,10 @@ export async function enterWorkbench(value) {
 
 // Run before the dashboard loads so a short-lived ticket can be exchanged promptly.
 async function redeemLaunch() {
-  const launch = location.hash.match(/^#open-(calendar|workbench)=(.*)$/);
-  if (!launch) return;
-  const [, destination, ticket] = launch;
-  const page = destination === 'calendar' ? 'calendar' : 'home';
+  if (!/^#open-(calendar|workbench)=/.test(location.hash)) return;
+  const launch = launchTarget(location.hash);
+  const page = launch?.destination || 'home';
+  const ticket = launch?.ticket;
   history.replaceState(history.state, '', location.pathname + location.search + '#' + page);
   const workspace = new URLSearchParams(location.search).get('workspace');
   if (document.querySelector('meta[name=timeagent-mode]')?.content !== 'personal' || ['demo', 'browser'].includes(workspace)) return;

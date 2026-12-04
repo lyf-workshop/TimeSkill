@@ -82,6 +82,12 @@ export function ordinaryEventFixture({ intercept, collections } = {}) {
       return current ? new Response(current.body, { headers: { 'Content-Type': 'text/calendar', ETag: current.etag } })
         : new Response(null, { status: 404 });
     }
+    if (options.method === 'DELETE') {
+      if (!current) return new Response(null, { status: 404 });
+      if (options.headers['If-Match'] !== current.etag) return new Response(null, { status: 412 });
+      resources.delete(url);
+      return new Response(null, { status: 204 });
+    }
     assert.equal(options.method, 'PUT');
     if (options.headers['If-None-Match'] === '*' ? !!current : current?.etag !== options.headers['If-Match']) {
       return new Response(null, { status: 412 });

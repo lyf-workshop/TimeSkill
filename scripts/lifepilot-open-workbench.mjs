@@ -27,14 +27,14 @@ export async function describeWorkbench({service = existingWorkbench, client = '
     ...(info.workbenchUrl && {workbenchUrl:info.workbenchUrl})};
 }
 
-export async function requestWorkbenchLink({ service = existingWorkbench, client = 'openclaw', expected, page = 'home', browserLocation = 'auto', loginMinutes } = {}) {
+export async function requestWorkbenchLink({ service = existingWorkbench, client = 'openclaw', expected, page = 'home', browserLocation = 'auto', loginMinutes, approvalId, provider } = {}) {
   const state = await service();
   const identity = await verifyOnboardingClient(state, client, { identity: true });
   assertWorkspace(identity.workspaceId, expected);
   if (!identity.tools.some(tool => tool.name === 'open_workbench')) {
     throw new Error('当前连接未授权生成工作台链接。请核对个人客户端权限，旧版请更新并重启原工作区服务。');
   }
-  const reply = await waitForWorkbenchLink({ page, browserLocation, loginMinutes }, {
+  const reply = await waitForWorkbenchLink({ page, browserLocation, loginMinutes, approvalId, provider }, {
     url: state.url, token: state.settings.clients[client],
   });
   assertWorkspace(reply.result?.workspaceId, identity.workspaceId);

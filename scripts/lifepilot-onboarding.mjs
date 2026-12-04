@@ -22,7 +22,7 @@ const toolScope = [
   'get_agenda', 'get_timetable', 'get_plan', 'list_tasks', 'list_goals', 'list_memories',
   'get_briefing', 'list_notices', 'get_learning', 'get_workload', 'simulate_change',
   'parse_intake', 'create_task', 'update_task', 'create_goal_plan', 'save_memory', 'apply_intake',
-  'sync_calendar', 'icloud_calendar_discover', 'icloud_calendar_list', 'icloud_calendar_create', 'icloud_calendar_update', 'icloud_calendar_shift',
+  'sync_calendar', 'icloud_calendar_discover', 'icloud_calendar_list', 'icloud_calendar_create', 'icloud_calendar_update', 'icloud_calendar_shift', 'icloud_calendar_delete_event', 'confirm_icloud_event_proposal',
   'icloud_calendar_list_preferences', 'icloud_calendar_save_preference', 'icloud_calendar_remove_preference',
   'publish_calendar_plan', 'publish_course_calendar',
 ];
@@ -225,16 +225,16 @@ export async function readCalendarChoices({ root = defaultRoot } = {}) {
 export async function rememberCalendarDefault({ provider, revision }, options = {}) {
   const { stateDir } = await getOnboardingState(options);
   if (provider !== 'local') {
-    if (!Object.hasOwn(calendarKeys, provider)) throw new OnboardingError('请选择已连接的日历。');
+    if (!Object.hasOwn(calendarKeys, provider)) throw new OnboardingError('请选择已连接的日历。', 400);
     const record = await readCalendar(stateDir, provider);
     if (!savedSelection(provider, record) || record.revision !== revision) {
-      throw new OnboardingError('日历连接在验证期间发生了变化，请再试一次。');
+      throw new OnboardingError('日历连接在验证期间发生了变化，请刷新应用连接后重新选择。', 409);
     }
   }
   if (await readCalendarDefault(stateDir) !== provider) {
     await writeConfig(join(stateDir, 'calendar-default.json'), { provider });
   }
-  await ensureOnboardingService(options);
+  if (options.reload !== false) await ensureOnboardingService(options);
 }
 
 export async function saveOnboardingCalendar(provider, credentials, options = {}) {
@@ -253,6 +253,12 @@ export async function saveOnboardingCalendar(provider, credentials, options = {}
   }
   if (options.reload !== false) await ensureOnboardingService(options);
   return { stateDir, url };
+}
+
+export async function saveVerifiedGoogleCalendar(credentials, options = {}) {
+  const env = normalizeCalendar('google', credentials);
+  await verifyConnection('google-calendar', scopedCalendarEnv(env), options.fetch);
+  return saveOnboardingCalendar('google', env, options);
 }
 
 function normalizeIntegration(provider, credentials) {
@@ -361,10 +367,14 @@ async function runtimeConfig(stateDir) {
   if (preferred) env.AGENT_DEFAULT_CALENDAR_PROVIDER = preferred === 'local' ? 'local' : preferred + '-calendar';
   if (preferred === 'local') env.AGENT_CALENDAR_SYNC_MINUTES = '0';
   const revisions = [google, icloud, ...records].map(record => record?.revision);
+  const connectionRevision = JSON.stringify([publicOrigin, ...revisions]);
   if (preferred) revisions.push(preferred);
   if (publicOrigin) revisions.push(publicOrigin);
   const revision = createHash('sha256').update(JSON.stringify(revisions)).digest('hex');
-  return { revision, env, connections, publicOrigin };
+  const calendarBindings = Object.fromEntries(Object.entries({google, icloud})
+    .filter(([provider, record]) => savedSelection(provider, record))
+    .map(([provider, record]) => [provider + '-calendar', record.revision]));
+  return { revision, env, connections, publicOrigin, calendarBindings, connectionRevision };
 }
 
 async function managedFeishuAccess(stateDir, record) {
@@ -504,6 +514,8 @@ async function serve(root) {
     hasSavedIcloud: () => hasSavedIcloud({ root }),
     loadIcloud: async () => (await readSavedIcloud({ root }))?.env,
     saveIcloud: credentials => saveOnboardingCalendar('icloud', credentials, { root, reload: false }),
+    saveGoogleCalendar: credentials => saveVerifiedGoogleCalendar(credentials, { root, reload: false }),
+    rememberCalendarDefault: choice => rememberCalendarDefault(choice, { root, reload: false }),
     list: () => listOnboardingIntegrations({ root }),
     save: (provider, credentials) => saveOnboardingIntegration(provider, credentials, { root, reload: false }),
     reload: () => ensureOnboardingService({ root }),
@@ -564,7 +576,8 @@ async function serve(root) {
         if (next.revision !== config.revision) {
           await application.close();
           application = undefined;
-          application = await createWorkspace(next);
+          const onlyDefaultChanged = next.connectionRevision === config.connectionRevision;
+          application = await createWorkspace(next, !onlyDefaultChanged);
           config = next;
         }
         return respond(response, 200, {});
@@ -580,7 +593,7 @@ async function serve(root) {
     return serveWorkspace(request, response);
   });
 
-  async function createWorkspace(settings) {
+  async function createWorkspace(settings, syncOnStart = true) {
     const { createApplication } = await import('../src/server/index.mjs');
     const tools = [...toolScope];
     for (const provider of Object.keys(settings.connections)) {
@@ -592,9 +605,11 @@ async function serve(root) {
       AGENT_WORKBENCH_TOKEN: state.settings.workbenchToken,
       AGENT_SKILL_CLIENTS: JSON.stringify(agentClients.map(id => ({ id, token: state.settings.clients[id], tools }))),
       AGENT_MANAGED_PROVIDER_BINDINGS: Object.fromEntries(Object.entries(settings.connections).map(([id, record]) => [id, record.revision])),
+      AGENT_MANAGED_CALENDAR_BINDINGS: settings.calendarBindings,
       ...(feishuToken && { AGENT_FEISHU_MANAGED_TOKEN: feishuToken }) };
     const workspace = createApplication({ env, mode: 'personal', file: join(state.stateDir, 'workspace.sqlite'), publicOrigin: settings.publicOrigin,
-      localWorkbenchOrigin: state.url, onboardingIntegrations, operatorSession });
+      localWorkbenchOrigin: state.url, onboardingIntegrations: { ...onboardingIntegrations, calendarBindings: settings.calendarBindings },
+      operatorSession, syncOnStart });
     workspace.server.emit('listening');
     return { close: workspace.close, handleRequest: workspace.server.listeners('request')[0].bind(workspace.server) };
   }

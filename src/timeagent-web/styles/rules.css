@@ -52,6 +52,14 @@
 .rule-weekdays { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 11px; }
 .rule-weekdays label { display: inline-flex; align-items: center; gap: 3px; border-radius: 5px; padding: 4px 6px; border: 1px solid var(--line); cursor: pointer; font-size: 12px; }
 .rule-weekdays label:has(:checked) { background: var(--tint); border-color: var(--accent); color: var(--accent); }
+.rule-weekdays label:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) {
+  .rule-weekdays label:hover { border-color: var(--control-edge); }
+  .rule-demo-toggle button:not([aria-pressed='true']):hover { color: var(--accent); background: var(--control-hover); }
+}
+@media (pointer: coarse) {
+  .rule-weekdays label, .rule-form .rule-demo-toggle button, .rule-notes summary { min-height: 44px; }
+}
 .rule-weekdays input { margin: 0; accent-color: var(--accent); }
 .rule-hint { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0; color: var(--sub); font-size: 12px; }
 .rule-hint svg { margin-top: 2px; color: var(--accent); }

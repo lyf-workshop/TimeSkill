@@ -12,8 +12,8 @@ const roundConstants = [
 const initialWords = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
 const rightRotate = (word, bits) => (word >>> bits) | (word << (32 - bits));
 
-export function sha256Hex(text) {
-  const bytes = new TextEncoder().encode(text);
+export function sha256Hex(input) {
+  const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(input);
   const length = Math.ceil((bytes.length + 9) / 64) * 64;
   const padded = new Uint8Array(length);
   padded.set(bytes);

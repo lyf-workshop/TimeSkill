@@ -140,12 +140,21 @@ const approvalMessages = {
 
 export function approvalResult(item) {
   let verification;
+  let preview;
+  if (isIcloudEventWrite(item.action.name) && item.status === 'pending') {
+    const { args } = item.action;
+    preview = item.action.preview || item.action.originalEvent || {
+      calendarId: args.calendarId, calendarName: item.detail?.match(/^日历　([^\r\n]+)/m)?.[1] || args.calendarId,
+      title: args.title ?? item.detail?.match(/^标题　([^\r\n]+)/m)?.[1], start: args.start, end: args.end,
+    };
+  }
   if (isIcloudEventWrite(item.action.name) && ['uncertain', 'executing'].includes(item.status)) {
     const { name, args } = item.action;
     verification = { accountId: args.accountId, calendarId: args.calendarId, ...icloudEventIdentity(name, args),
-      start: args.start, end: args.end };
+      start: args.start, end: args.end, ...item.action.originalEvent };
   }
-  return { status: item.status, approvalId: item.id, title: item.title, message: approvalMessages[item.status],
+  return { status: item.status, approvalId: item.id, title: item.title, message: preview ? '等待本人核对这项日历操作并确认。' : approvalMessages[item.status],
+    ...(preview && { preview }),
     ...(item.publication && { publication: item.publication }), ...(item.readback && { readback: item.readback }),
     ...(item.failure && { failure: item.failure }), ...(verification && { verification }) };
 }
@@ -156,13 +165,17 @@ function canonicalJson(value) {
   return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson(value[key])]));
 }
 
+function currentCalendarBinding(env) {
+  return env.AGENT_MANAGED_CALENDAR_BINDINGS?.['icloud-calendar'] ?? null;
+}
+
 function usesProfileTimeZone(args) {
   const dates = [args.start, args.end, args.startDate, args.dueAt, args.targetAt];
   if (Array.isArray(args.tasks)) dates.push(...args.tasks.map(task => task?.dueAt));
   return dates.some(value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?$/.test(value.trim()));
 }
 
-export async function stageApproval(store, definition, args, env, { clientId, requestId, call = callIntegration } = {}) {
+export async function stageApproval(store, definition, args, env, { clientId, requestId, call = callIntegration, externalPlan } = {}) {
   if (!definition?.write) throw new RequestError('此工具不支持写入提案。');
   const delegated = clientId !== undefined || requestId !== undefined;
   if (delegated && (typeof clientId !== 'string' || !clientId.trim() || typeof requestId !== 'string' || !requestId.trim())) {
@@ -171,21 +184,27 @@ export async function stageApproval(store, definition, args, env, { clientId, re
   const signature = delegated
     ? createHash('sha256').update(JSON.stringify([definition.name, canonicalJson(args)])).digest('hex')
     : JSON.stringify(Object.entries(args).sort(([left], [right]) => left.localeCompare(right)));
-  if (definition.approvalTool) definition = { ...definition, name: definition.approvalTool };
+  const proposedWith = definition.approvalTool ? definition.name : undefined;
+  if (proposedWith) definition = { ...definition, name: definition.approvalTool };
   const icloudEvent = isIcloudEventWrite(definition.name);
   const account = icloudEvent ? icloudAccountId(env) : undefined;
-  const sourceApprovalId = definition.name === 'icloud_calendar_update' && args.sourceApprovalId;
+  const calendarBinding = icloudEvent ? currentCalendarBinding(env) : undefined;
+  const sourceApprovalId = icloudEvent && args.sourceApprovalId;
   if (icloudEvent && (!sourceApprovalId || args.accountId !== undefined) && args.accountId !== account) {
     throw new RequestError('iCloud 账户已变化，请重新列出当前账户的日历。', 409);
   }
   function previousProposal(state, expectedTimeZone) {
+    if (delegated && state.approvals.some(item => item.requestedBy === clientId && item.action.chatRequestId === requestId)) {
+      throw new RequestError('此请求 ID 已用于聊天确认。', 409);
+    }
     const duplicate = delegated
       ? state.approvals.find(item => item.requestedBy === clientId && item.action.requestId === requestId)
       : state.approvals.find(item => item.requestedBy == null && item.status === 'pending' &&
         item.action.name === definition.name && item.action.signature === signature && item.action.expectedTimeZone === expectedTimeZone &&
         item.action.providerBinding === env.AGENT_MANAGED_PROVIDER_BINDINGS?.[definition.provider] &&
-        (!icloudEvent || item.action.icloudAccountId === account));
-    if (duplicate && delegated && (duplicate.action.signature !== signature || (icloudEvent && duplicate.action.icloudAccountId !== account))) {
+        (!icloudEvent || (item.action.icloudAccountId === account && (item.action.calendarBinding === undefined || item.action.calendarBinding === calendarBinding))));
+    if (duplicate && delegated && (duplicate.action.signature !== signature || (icloudEvent && (duplicate.action.icloudAccountId !== account ||
+        (duplicate.action.calendarBinding !== undefined && duplicate.action.calendarBinding !== calendarBinding))))) {
       throw new RequestError('此请求 ID 已用于其他提案内容。', 409);
     }
     if (duplicate) return approvalResult(duplicate);
@@ -194,14 +213,14 @@ export async function stageApproval(store, definition, args, env, { clientId, re
   if (icloudEvent) {
     const existing = previousProposal(store.get(), undefined);
     if (existing) return existing;
-    if (sourceApprovalId) args = eventFromApproval(store.get(), args, clientId, account);
+    if (sourceApprovalId) args = eventFromApproval(store.get(), args, clientId, account, calendarBinding);
     try {
       icloudPreview = await previewIcloudEvent(definition.name, args, env, call, store.get);
     } catch (error) {
       if (error instanceof RequestError) throw error;
       throw new RequestError(String(error.message).slice(0, 350), 502);
     }
-    if (icloudAccountId(env) !== account) throw new RequestError('iCloud 账户已变化，请重新选择日历。', 409);
+    if (icloudAccountId(env) !== account || currentCalendarBinding(env) !== calendarBinding) throw new RequestError('iCloud 连接已变化，请重新选择日历。', 409);
   }
   return store.mutate(state => {
     const expectedTimeZone = !definition.provider && usesProfileTimeZone(args) ? state.profile.timeZone : undefined;
@@ -256,9 +275,14 @@ export async function stageApproval(store, definition, args, env, { clientId, re
     const provider = presentation.snapshot?.provider ?? definition.provider;
     const providerBinding = env.AGENT_MANAGED_PROVIDER_BINDINGS?.[provider];
     const item = { id, title, detail, status: 'pending', createdAt: new Date().toISOString(),
+      ...(externalPlan && { externalPlan, detail: [externalPlan.sourceName + ' · ' + externalPlan.title,
+        '目标日历　' + externalPlan.targetName, externalPlan.start + ' – ' + externalPlan.end + '（北京时间）',
+        externalPlan.due ? '任务截止　' + externalPlan.due : '任务无截止时间', detail].join('\n') }),
       ...(delegated && { requestedBy: clientId }),
       action: { name: definition.name, provider, args, signature, expectedVersion, expectedTimeZone,
-        acknowledgedDestination, ...(icloudEvent && { icloudAccountId: account }), ...(sourceApprovalId && { sourceApprovalId }),
+        ...(proposedWith && { proposedWith }),
+        acknowledgedDestination, ...(icloudEvent && { icloudAccountId: account, calendarBinding, preview: icloudPreview.preview }), ...(sourceApprovalId && { sourceApprovalId }),
+        ...(icloudPreview?.originalEvent && { originalEvent: icloudPreview.originalEvent }),
         ...(providerBinding && { providerBinding }), ...(delegated && { requestId }) } };
     state.approvals.unshift(item);
     const activityDetail = delegated ? `来源 Agent ${clientId}。` : '操作提案已写入工作台的待确认列表。';
@@ -267,10 +291,59 @@ export async function stageApproval(store, definition, args, env, { clientId, re
   });
 }
 
-export async function decideApproval(store, id, decision, env, call = callIntegration) {
+function assertChatAccess(state, item, env, chat) {
+  if (!item || item.requestedBy !== chat.clientId || !isIcloudEventWrite(item.action.name) || item.externalPlan) {
+    throw new RequestError('找不到当前客户端提交的普通 iCloud 日程提案。', 404);
+  }
+  const { action } = item;
+  if (!chat.allowed(action.proposedWith ?? action.name, state)) throw new RequestError('此客户端未获原日程操作的授权。', 403);
+  if (action.icloudAccountId !== icloudAccountId(env) || (action.calendarBinding !== undefined && action.calendarBinding !== currentCalendarBinding(env))
+      || action.providerBinding !== env.AGENT_MANAGED_PROVIDER_BINDINGS?.[action.provider]) {
+    throw new RequestError('iCloud 连接已变化，请重新核对提案。', 409);
+  }
+}
+
+export async function decideApproval(store, id, decision, env, call = callIntegration, chat) {
   if (!['approve', 'reject'].includes(decision)) throw new RequestError('确认决定无效。');
+  const candidate = store.get().approvals.find(item => item.id === id);
+  if (chat) assertChatAccess(store.get(), candidate, env, chat);
+  const legacyIcloud = decision === 'approve' && candidate?.status === 'pending' && isIcloudEventWrite(candidate.action.name)
+    && candidate.action.calendarBinding === undefined && candidate.action.icloudAccountId === icloudAccountId(env);
+  const calendarBinding = currentCalendarBinding(env);
+  if (legacyIcloud) {
+    // Older pending proposals froze the account, calendar and ETag before a connection revision was recorded.
+    try {
+      const { preview } = await previewIcloudEvent(candidate.action.name, candidate.action.args, env, call, store.get);
+      const saved = approvalResult(candidate).preview;
+      if (['calendarId','calendarName','title','start','end'].some(key => saved[key] !== preview[key])) {
+        throw new RequestError('原日历或待确认内容已变化，请重新提交提案。', 409);
+      }
+    } catch (error) {
+      // A concurrent decision may already have changed or removed the resource during this legacy preflight.
+      if (!chat || store.get().approvals.find(item => item.id === id)?.status === 'pending') throw error;
+    }
+    if (calendarBinding !== currentCalendarBinding(env)) throw new RequestError('iCloud 连接已变化，请重新核对提案。', 409);
+  }
+  let validateSelectedTime;
+  if (candidate?.externalPlan && candidate.status === 'pending' && decision === 'approve') {
+    const { recheckExternalPlan, verifyExternalWindow } = await import('./external-planning.mjs');
+    const busy = await recheckExternalPlan(call, env, candidate.externalPlan);
+    validateSelectedTime = state => verifyExternalWindow(state, candidate.externalPlan, busy);
+  }
   const request = store.mutate(state => {
     const item = findItem(state.approvals, id, '操作提案');
+    if (chat) {
+      const { action } = item;
+      assertChatAccess(state, item, env, chat);
+      if (state.approvals.some(other => other.requestedBy === chat.clientId && (other.action.requestId === chat.requestId ||
+          (other.id !== id && other.action.chatRequestId === chat.requestId)))) throw new RequestError('这个请求编号已用于其他提案。', 409);
+      if (item.status !== 'pending') {
+        if (decision !== (item.status === 'rejected' ? 'reject' : 'approve')) throw new RequestError('此提案已按另一决定处理。', 409);
+        action.chatRequestId ??= chat.requestId;
+        return null;
+      }
+      action.chatRequestId = chat.requestId;
+    }
     if (item.status !== 'pending') throw new RequestError('此操作已处理。', 409);
     const { action, title } = item;
     item.decidedAt = new Date().toISOString();
@@ -279,6 +352,7 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
       recordActivity(state, `已拒绝 · ${title}`, '用户拒绝了此操作。', { kind: 'approval' });
       return null;
     }
+    validateSelectedTime?.(state);
     if (!action.provider) {
       const zoneChanged = action.expectedTimeZone
         ? action.expectedTimeZone !== state.profile.timeZone
@@ -286,7 +360,11 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
       if (zoneChanged) throw new RequestError('提案所用的时间已随时区变化，请重新发起操作。', 409);
       const result = executeLocal(state, action.name, action.args, { expectedVersion: action.expectedVersion });
       item.status = 'approved';
-      recordActivity(state, result.title, '已根据用户确认写入。', { undo: result.undo, kind: 'tool' });
+      if (item.externalPlan) {
+        const { id: eventId, title, start, end } = result.data;
+        item.readback = { eventId, title, start, end, calendarName: item.externalPlan.targetName };
+      }
+      recordActivity(state, result.title, '已根据用户确认写入。', { undo: result.undo, kind: 'tool', approvalId: item.id });
       processDueJobs(state);
       return null;
     }
@@ -298,6 +376,12 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
     }
     if (isIcloudEventWrite(action.name) && action.icloudAccountId !== icloudAccountId(env)) {
       throw new RequestError('iCloud 账户已变化，请在当前账户重新选择日历并提交。', 409);
+    }
+    if (isIcloudEventWrite(action.name)) {
+      if (action.calendarBinding !== undefined && action.calendarBinding !== currentCalendarBinding(env)) {
+        throw new RequestError('iCloud 日历连接已变更，请重新发起操作。', 409);
+      }
+      action.calendarBinding = currentCalendarBinding(env);
     }
     if ([publishCalendarPlanTool.name, publishCourseCalendarTool.name].includes(action.name)) {
       const blockIds = new Set(action.args.blocks.map(block => block.blockId));
@@ -312,13 +396,13 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
       throw new RequestError('写入目标已变更，请重新发起操作。', 409);
     }
     item.status = 'executing';
-    const activity = recordActivity(state, title, '已确认，正在请求第三方服务。', { kind: 'tool', status: 'executing' });
+    const activity = recordActivity(state, title, '已确认，正在请求第三方服务。', { kind: 'tool', status: 'executing', approvalId: item.id });
     return { ...action, activityId: activity.id };
   });
   if (!request) return;
   if ([publishCalendarPlanTool.name, publishCourseCalendarTool.name].includes(request.name)) {
     const provider = selectCalendar(env, request.provider);
-    const result = await publishCalendarPlan(store, request.args, env, call);
+    const result = await publishCalendarPlan(store, request.args, env, call, id);
     store.mutate(state => {
       const item = findItem(state.approvals, id, '操作提案');
       const activity = findItem(state.activity, request.activityId, '执行记录');
@@ -344,7 +428,16 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
   let failure;
   try {
     result = await call(request.name, request.args, { env });
-    if (isIcloudEventWrite(request.name)) readback = verifiedIcloudReceipt(request.name, request.args, result.data);
+    if (isIcloudEventWrite(request.name)) readback = verifiedIcloudReceipt(request.name, request.args, result.data, request.originalEvent);
+    if (candidate?.externalPlan && request.name === 'google_calendar_create') {
+      const event = result.data;
+      if (!event?.id || event.title !== request.args.title || Date.parse(event.start) !== Date.parse(request.args.start)
+        || Date.parse(event.end) !== Date.parse(request.args.end)) {
+        throw Object.assign(new Error('Google 日历的写入回执与提案不符，请核对目标日历。'), { uncertain: true });
+      }
+      readback = { eventId: event.id, title: event.title, start: event.start, end: event.end,
+        calendarId: request.args.calendarId, calendarName: candidate.externalPlan.targetName };
+    }
   } catch (error) { failure = error; }
   store.mutate(state => {
     const item = findItem(state.approvals, id, '操作提案');
@@ -353,21 +446,40 @@ export async function decideApproval(store, id, decision, env, call = callIntegr
       item.status = failure.uncertain ? 'uncertain' : 'failed';
       activity.status = item.status;
       activity.detail = String(failure.message).slice(0, 300);
-      if (isIcloudEventWrite(request.name)) item.failure = activity.detail;
+      if (isIcloudEventWrite(request.name) || item.externalPlan) item.failure = activity.detail;
       addNotice(state, 'risk', `${item.title} · ${failure.uncertain ? '结果待核对' : '执行失败'}`, activity.detail);
     } else {
       item.status = 'approved';
       activity.status = 'done';
       if (readback) {
         item.readback = readback;
-        noteCalendarMutation(state, selectCalendar(env, 'icloud-calendar'));
-        activity.detail = `已读回 iCloud › ${readback.calendarName} 的「${readback.title}」　${readback.start} – ${readback.end}`;
+        noteCalendarMutation(state, selectCalendar(env, request.provider));
+        activity.detail = readback.deleted ? `已删除 iCloud › ${readback.calendarName} 的「${readback.title}」，并已核验原记录不存在。` : isIcloudEventWrite(request.name)
+          ? `已读回 iCloud › ${readback.calendarName} 的「${readback.title}」　${readback.start} – ${readback.end}`
+          : `已收到 ${readback.calendarName} 的「${readback.title}」回执　${readback.start} – ${readback.end}`;
+        if (item.externalPlan) {
+          const eventId = readback.eventId || readback.resourceId.replace(/\.ics$/, '');
+          const id = mirrorId({ id: request.provider },readback.calendarId,eventId);
+          state.events = state.events.filter(event => event.id !== id);
+          state.events.push({ id, source: request.provider, title: readback.title, start: new Date(readback.start).toISOString(),
+            end: new Date(readback.end).toISOString(), calendarId: readback.calendarId, calendarName: readback.calendarName, busy: true });
+          rebuildPlan(state);
+        }
       } else {
         const url = result.data?.url;
         activity.detail = `已收到第三方写入确认。${typeof url === 'string' ? ` ${url}` : ''}`;
+        if (['google-calendar','google-tasks','gmail','notion','feishu','github'].includes(request.provider)) {
+          const receipt = {};
+          for (const key of ['id','number','draftId','messageId','threadId','title','subject','to','start','end','due','url']) {
+            const value = result.data?.[key];
+            if (typeof value === 'number' || (typeof value === 'string' && value)) receipt[key] = value;
+          }
+          if (Object.keys(receipt).length) item.remoteReceipt = receipt;
+        }
       }
       if (result.undo) activity.undo = { kind: 'remote', ...result.undo,
-        ...(request.providerBinding && { providerBinding: request.providerBinding }) };
+        ...(request.providerBinding && { providerBinding: request.providerBinding }),
+        ...(isIcloudEventWrite(request.name) && { calendarBinding: request.calendarBinding, icloudAccountId: request.icloudAccountId }) };
     }
   });
   if (!failure) return request.name;
@@ -380,38 +492,52 @@ export async function undoActivity(store, id, env, callUndo = callIntegrationUnd
     if (activity.undo.kind === 'local') {
       undoLocal(state, activity.undo);
       activity.undone = true;
-      recordActivity(state, `撤销 · ${activity.title}`, '工作区已恢复。', { kind: 'undo' });
+      recordActivity(state, `撤销 · ${activity.title}`, '工作区已恢复。', { kind: 'undo', approvalId: activity.approvalId });
       processDueJobs(state);
       return null;
     }
     if (activity.undo.providerBinding !== env.AGENT_MANAGED_PROVIDER_BINDINGS?.[integrationUndoProvider(activity.undo.name)]) {
       throw new RequestError('集成连接已变更，请在对应应用中核对原操作。', 409);
     }
+    if (activity.undo.icloudAccountId && (activity.undo.icloudAccountId !== icloudAccountId(env) ||
+        activity.undo.calendarBinding !== currentCalendarBinding(env))) throw new RequestError('iCloud 日历连接已变更，请核对原操作。', 409);
     activity.status = 'undoing';
     return activity.undo;
   });
   if (!instruction) return;
   let failure;
-  try { await callUndo({ name: instruction.name, args: instruction.args }, { env }); } catch (error) { failure = error; }
+  try {
+    const result = await callUndo({ name: instruction.name, args: instruction.args }, { env });
+    if (instruction.icloudAccountId) {
+      const data = result?.data;
+      const { accountId, calendarId, resourceId, uid } = instruction.args;
+      const reversed = instruction.name === 'icloud_calendar_restore_event' ? data?.restored : data?.deleted;
+      if (reversed !== true || data?.verified !== true || data.accountId !== accountId || data.calendarId !== calendarId ||
+          data.resourceId !== resourceId || data.uid !== uid) throw Object.assign(new Error('iCloud 撤回后未能核验原日程，请查看目标日历。'), { uncertain: true });
+    }
+  } catch (error) { failure = error; }
   store.mutate(state => {
     const activity = findItem(state.activity, id, '执行记录');
     if (failure) {
       activity.status = failure.uncertain ? 'uncertain' : 'done';
-      recordActivity(state, `撤销 · ${activity.title}`, failure.message, { kind: 'undo', status: failure.uncertain ? 'uncertain' : 'failed' });
+      recordActivity(state, `撤销 · ${activity.title}`, failure.message, { kind: 'undo', status: failure.uncertain ? 'uncertain' : 'failed', approvalId: activity.approvalId });
     } else {
       activity.status = 'done';
       activity.undone = true;
-      const provider = calendarForRemoval(instruction.name);
+      const apple = instruction.icloudAccountId && selectCalendar(env, 'icloud-calendar');
+      if (apple) noteCalendarMutation(state, apple);
+      const provider = instruction.name === 'icloud_calendar_delete_event' ? apple : calendarForRemoval(instruction.name);
       if (provider) {
-        const deletedId = mirrorId(provider, instruction.args.calendarId, instruction.args.eventId);
-        noteCalendarMutation(state, provider);
+        const eventId = instruction.args.eventId ?? instruction.args.resourceId.replace(/\.ics$/, '');
+        const deletedId = mirrorId(provider, instruction.args.calendarId, eventId);
+        if (!apple) noteCalendarMutation(state, provider);
         if (state.events.some(event => event.id === deletedId)) {
           state.events = state.events.filter(event => event.id !== deletedId);
           rebuildPlan(state);
           processDueJobs(state);
         }
       }
-      recordActivity(state, `撤销 · ${activity.title}`, '已收到第三方撤销确认。', { kind: 'undo' });
+      recordActivity(state, `撤销 · ${activity.title}`, '已收到第三方撤销确认。', { kind: 'undo', approvalId: activity.approvalId });
     }
   });
   if (!failure) return instruction.name;

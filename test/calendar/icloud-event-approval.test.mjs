@@ -15,16 +15,17 @@ test('OpenClaw proposes ordinary events for a specific iCloud calendar and recei
   const operator = 'operator-calendar-approval-test-token-0001';
   const otherKey = 'other-calendar-approval-test-token-0002';
   const shiftOnly = 'shift-only-calendar-approval-test-token-0003';
-  const tools = ['icloud_calendar_discover', 'icloud_calendar_list', 'icloud_calendar_create', 'icloud_calendar_update', 'icloud_calendar_shift', 'icloud_calendar_save_preference'];
+  const tools = ['icloud_calendar_discover', 'icloud_calendar_list', 'icloud_calendar_create', 'icloud_calendar_update', 'icloud_calendar_shift', 'icloud_calendar_delete_event', 'icloud_calendar_save_preference'];
   const env = { ICLOUD_CALENDAR_USERNAME: 'fixture@example.test', ICLOUD_CALENDAR_APP_PASSWORD: 'test-only',
     ICLOUD_CALENDAR_ID: calendarId, AGENT_SKILL_CLIENTS: JSON.stringify([{ id: 'openclaw', token: key, tools },
-      { id: 'second-agent', token: otherKey, tools: ['icloud_calendar_update'] }, { id: 'no-update', token: shiftOnly, tools: ['icloud_calendar_shift'] }]),
+      { id: 'second-agent', token: otherKey, tools: ['icloud_calendar_update', 'icloud_calendar_delete_event'] }, { id: 'no-update', token: shiftOnly, tools: ['icloud_calendar_shift'] }]),
     AGENT_SEED_DEMO: 'false', AGENT_TIME_ZONE: 'Asia/Shanghai', AGENT_WORKBENCH_TOKEN: operator };
   const accountId = icloudAccountId(env);
-  const calendars = [{ id: calendarId, name: '实验室', canWrite: true }, { id: readOnly, name: '实验室', canWrite: false },
+  const calendars = [{ id: calendarId, name: '实验室', canWrite: true, canDelete: true }, { id: readOnly, name: '实验室', canWrite: false },
     { id: personalId, name: '个人', canWrite: true }];
   const events = new Map();
   const writes = [];
+  let deletionVerified = true;
   const app = createApplication({ file: ':memory:', env, mode: 'personal', startJobs: false,
     async call(name, args) {
       if (name === 'icloud_calendar_discover') return { data: { accountId: icloudAccountId(env), calendars } };
@@ -33,6 +34,12 @@ test('OpenClaw proposes ordinary events for a specific iCloud calendar and recei
       assert.equal(args.calendarId, calendarId);
       assert(!Object.hasOwn(args, 'preferenceLabel') && !Object.hasOwn(args, 'calendarName'));
       writes.push(name);
+      if (name === 'icloud_calendar_delete_event') {
+        const original = events.get(args.resourceId);
+        if (!original || original.uid !== args.uid || original.etag !== args.etag) throw new Error('原日程已变化');
+        events.delete(args.resourceId);
+        return { data: { ...original, deleted: true, verified: deletionVerified } };
+      }
       const creating = name === 'icloud_calendar_create';
       assert(creating || name === 'icloud_calendar_update');
       if (creating) assert.match(args.eventId, /^[a-f0-9]{64}$/);
@@ -193,4 +200,75 @@ test('OpenClaw proposes ordinary events for a specific iCloud calendar and recei
   const earlierReadback = (await status(earlier)).readback;
   assert.equal(earlierReadback.start, '2030-03-31T23:30:00.000Z');
   assert.equal(earlierReadback.end, '2030-04-01T00:30:00.000Z');
+
+  await t.test('removal previews one original, requires approval and cannot delete a later version', async () => {
+    const remove = 'icloud_calendar_delete_event';
+    const source = { sourceApprovalId: earlier.approvalId, lifepilotRequestId: 'remove-by-receipt' };
+    const direct = { accountId, calendarId, resourceId: first.resourceId, uid: first.uid, etag: earlierReadback.etag };
+    const before = writes.length;
+    const anotherClient = await post('/api/skill/v1', { tool: remove, arguments: { sourceApprovalId: earlier.approvalId },
+      requestId: 'other-client-removal' }, { Authorization: 'Bearer ' + otherKey });
+    assert.equal(anotherClient.status, 409);
+    assert.equal((await post('/api/skill/v1', { tool: remove, arguments: direct, requestId: 'ungranted-remove' }, limited)).status, 403);
+    for (const args of [{ ...direct, etag: first.etag }, { ...direct, calendarId: personalId },
+      { ...source, resourceId: 'different.ics' }, { calendarId, title: first.title }]) {
+      assert((await invoke(remove, { ...args, lifepilotRequestId: 'invalid-remove' })).isError);
+    }
+    const pending = await use(remove, source);
+    assert.equal(pending.status, 'pending');
+    assert.deepEqual(pending.preview, { calendarId, calendarName: '实验室',
+      title: earlierReadback.title, start: earlierReadback.start, end: earlierReadback.end });
+    const snapshot = app.store.get().approvals.find(item => item.id === pending.approvalId);
+    assert.match(snapshot.title, /删除.*实验室.*材料组会/);
+    for (const value of [calendarId, earlierReadback.title, earlierReadback.start, earlierReadback.end]) assert(snapshot.detail.includes(value));
+    assert.equal((await decide(pending.approvalId, 'reject')).status, 200);
+    assert.equal((await use(remove, source)).status, 'rejected');
+    assert.equal(writes.length, before);
+    assert(events.has(first.resourceId));
+
+    const stale = await use(remove, { ...direct, lifepilotRequestId: 'changed-before-delete' });
+    const current = { ...events.get(first.resourceId), etag: '"updated-after-preview"' };
+    events.set(first.resourceId, current);
+    await decide(stale.approvalId);
+    assert.equal((await status(stale)).status, 'failed');
+    assert.deepEqual(events.get(first.resourceId), current);
+
+    const removal = { ...direct, etag: current.etag, lifepilotRequestId: 'delete-current-version' };
+    const [proposal, replay] = await Promise.all([use(remove, removal), use(remove, removal)]);
+    assert.equal(proposal.approvalId, replay.approvalId);
+    await decide(proposal.approvalId);
+    const result = await status(proposal);
+    assert.equal(result.status, 'approved');
+    assert.deepEqual(result.readback, { ...earlierReadback, etag: current.etag, deleted: true, verified: true });
+    assert(!events.has(first.resourceId));
+    const sent = writes.length;
+    assert.deepEqual(await use(remove, removal), result);
+    assert.equal((await decide(proposal.approvalId)).status, 409);
+    assert.equal(writes.length, sent);
+    // If the resource reappears, its prior deletion receipt still cannot authorize a new operation.
+    events.set(first.resourceId, current);
+    for (const [name, args] of [[remove, {}], ['icloud_calendar_shift', { minutes: 10 }],
+      ['icloud_calendar_update', { start: creation.start, end: creation.end }]]) {
+      assert((await invoke(name, { ...args, sourceApprovalId: proposal.approvalId, lifepilotRequestId: 'invalid-deleted-receipt' })).isError);
+    }
+    deletionVerified = false;
+    const remaining = await use(remove, { ...removal, lifepilotRequestId: 'unverified-delete' });
+    await decide(remaining.approvalId);
+    const unverified = await status(remaining);
+    assert.equal(unverified.status, 'uncertain');
+    assert.equal(unverified.readback, undefined);
+    assert.equal(unverified.verification.resourceId, first.resourceId);
+    assert.equal(unverified.verification.start, current.start);
+
+    deletionVerified = true;
+    const fromCreation = { sourceApprovalId: frozen.approvalId, lifepilotRequestId: 'delete-created-event' };
+    const created = (await status(frozen)).readback;
+    assert(events.has(created.resourceId));
+    const byCreation = await use(remove, fromCreation);
+    await decide(byCreation.approvalId);
+    const receipt = (await use(remove, fromCreation)).readback;
+    assert(receipt.verified && receipt.deleted);
+    assert.equal(receipt.resourceId, created.resourceId);
+    assert(!events.has(created.resourceId));
+  });
 });

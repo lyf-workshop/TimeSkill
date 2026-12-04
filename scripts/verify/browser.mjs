@@ -11,6 +11,7 @@ import ICAL from 'ical.js';
 import { createApplication } from '../../src/server/index.mjs';
 import { openWorkbench } from '../lifepilot-open-workbench.mjs';
 import { openBeforeWorkbenchLoads } from './workbench-launch.mjs';
+import { checkReviewedCourseImports } from './reviewed-courses.mjs';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:4310/');
 const output = process.env.TIMEAGENT_SCREENSHOTS;
@@ -51,8 +52,109 @@ async function checkPageWidth(page, name) {
   assert(contentWidth <= viewportWidth + 1, `${name} at ${viewportWidth}px has ${contentWidth}px of content`);
 }
 
+async function checkHomeWeather() {
+  const context = await createContext();
+  const forecasts = [];
+  const externalRequests = [];
+  let offline = false;
+  const date = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date());
+  context.on('request', request => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== base.origin) externalRequests.push(url.origin);
+  });
+  await context.route('https://api.open-meteo.com/v1/forecast?**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const latitude = Number(params.get('latitude'));
+    const longitude = Number(params.get('longitude'));
+    forecasts.push([latitude, longitude]);
+    if (offline) return route.abort('internetdisconnected');
+    const temperature = latitude > 35 ? 12 : 24;
+    return route.fulfill({json:{
+      timezone:'Asia/Shanghai',
+      current:{time:date+'T10:15',temperature_2m:temperature,weather_code:0,is_day:1},
+      daily:{time:[date],temperature_2m_max:[temperature+3],temperature_2m_min:[temperature-6],precipitation_probability_max:[10]},
+      hourly:{time:[date+'T11:00'],temperature_2m:[temperature+1],weather_code:[0],is_day:[1],precipitation_probability:[5]},
+    }});
+  });
+  try {
+    const page = await open(context, base.href);
+    const card = page.locator('[data-home-weather]');
+    const state = name => page.locator(`[data-home-weather][data-weather-state="${name}"]`);
+    const picker = page.getByRole('dialog', {name:'选择天气城市'});
+    const choose = async city => {
+      await card.getByRole('button', {name:/^(选择城市|切换城市)$/}).click();
+      await picker.getByRole('button', {name:city,exact:true}).click();
+    };
+    await state('empty').waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(externalRequests, [], '首页未选城市时应只加载本站资源');
+    const slot = page.locator('[data-open-slot] [data-act=use-open-slot]');
+    const originalEvents = (await snapshot(page)).events;
+    const start = await slot.getAttribute('data-start');
+    const end = await slot.getAttribute('data-end');
+    assert.equal(Date.parse(end + 'Z') - Date.parse(start + 'Z'), 30 * 60000);
+    await slot.click();
+    assert.equal(await form(page, 'event').locator('[name=start]').inputValue(), start);
+    assert.equal(await form(page, 'event').locator('[name=end]').inputValue(), end);
+    await closeDialog(page);
+    assert.deepEqual((await snapshot(page)).events, originalEvents);
+    await page.locator('.daybook-signals a[href="#tasks"]').click();
+    await checkPageWidth(page, 'tasks');
+    await goto(page,'home');
+    await page.locator('.dash-week [data-act=pick-day]').first().click();
+    await page.locator('[data-browser-calendar][data-view-kind=day]').waitFor();
+    await goto(page,'home');
+    await choose('北京');
+    await state('ready').getByText(/12\s*°/).first().waitFor();
+    assert(forecasts.some(([lat,lon]) => Math.abs(lat-40)<1 && Math.abs(lon-116)<1));
+    const firstLoadCount = forecasts.length;
+    await page.reload();
+    await state('ready').getByText(/北京/).first().waitFor();
+    assert.equal(forecasts.length, firstLoadCount, '重载应复用新鲜的已选城市缓存');
+    offline = true;
+    await card.getByRole('button', {name:'刷新天气'}).click();
+    await state('stale').getByText(/12\s*°/).first().waitFor();
+    await choose('上海');
+    await state('error').getByText(/上海/).first().waitFor();
+    assert.doesNotMatch(await card.innerText(), /北京|12\s*°/);
+    offline = false;
+    await card.getByRole('button', {name:'重试天气'}).click();
+    await state('ready').getByText(/24\s*°/).first().waitFor();
+    assert(forecasts.some(([lat,lon]) => Math.abs(lat-31)<1 && Math.abs(lon-121)<1));
+    await enterBrowserWorkbench(page);
+    await state('empty').waitFor();
+    await page.goto(base.href);
+    await state('ready').getByText(/上海/).first().waitFor();
+    await card.getByRole('button', {name:'切换城市'}).click();
+    await picker.getByRole('button', {name:'移除已选城市'}).click();
+    await state('empty').waitFor();
+    const afterClear = forecasts.length;
+    await page.reload();
+    await state('empty').waitFor();
+    assert.equal(forecasts.length, afterClear);
+    report.push('首页未选城市只加载本站资源；手选北京、重载读缓存、离线回退、切换上海与重试成功，移除城市后不再请求预报');
+  } finally {
+    await context.close();
+  }
+}
+
+async function useCalendarTool(page, name) {
+  const button = act(page, name);
+  if (!await button.isVisible()) await page.locator('details.calendar-more > summary').click();
+  await button.click();
+}
+
 async function checkCalendarSidebar(page, state) {
   const grid = page.locator('[data-calendar-content]');
+  const jump = page.locator('[data-calendar-jump]');
+  const columns = grid.locator('.fc-col-header-cell[data-date]');
+  assert.equal(await page.locator('[data-browser-calendar]').getAttribute('data-view-kind'), 'week');
+  await columns.first().waitFor();
+  const firstDay = await columns.first().getAttribute('data-date');
+  await page.locator('[data-act=next]:not([data-period=mini-month])').click();
+  await grid.locator(`.fc-col-header-cell[data-date="${shift(firstDay, 7)}"]`).waitFor();
+  await page.locator('[data-act=prev]:not([data-period=mini-month])').click();
+  await grid.locator(`.fc-col-header-cell[data-date="${firstDay}"]`).waitFor();
   const eventOfType = (type) => {
     const event = state.events.find((item) => item.type === type);
     return grid.locator(`[data-act=event][data-id="${event.id}"]`).first();
@@ -81,12 +183,87 @@ async function checkCalendarSidebar(page, state) {
   const nextFirst = next.toISOString().slice(0, 10);
   await mini.getByRole('button', {name: '下个月'}).click();
   assert.equal(await mini.locator('h2').innerText(), `${next.getUTCFullYear()} 年 ${next.getUTCMonth() + 1} 月`);
+  assert.equal(await columns.first().getAttribute('data-date'), firstDay);
+  assert.equal(await jump.inputValue(), state.today);
   await mini.locator(`[data-date="${nextFirst}"]`).click();
   assert.equal(await page.locator('[data-view=day]').getAttribute('aria-pressed'), 'true');
-  assert.equal(await grid.locator('[data-act=pick-day]').getAttribute('data-date'), nextFirst);
-  await mini.getByRole('button', {name: '上个月'}).click();
-  await mini.locator(`[data-date="${state.today}"]`).click();
+  await grid.locator(`.fc-timegrid-col[data-date="${nextFirst}"]`).waitFor();
+  const date = shift(nextFirst, 8);
+  await jump.fill(date);
+  await grid.locator(`.fc-timegrid-col[data-date="${date}"]`).waitFor();
+  await act(page, 'today').click();
+  await grid.locator(`.fc-timegrid-col[data-date="${state.today}"]`).waitFor();
   await page.locator('[data-view=week]').click();
+}
+
+async function checkMobileCalendar(page) {
+  const {today} = await snapshot(page);
+  await page.locator('.mobile-tabs a[href="#calendar"]').tap();
+  const grid = page.locator('[data-browser-calendar]');
+  await grid.locator('.fc-timegrid-col').first().waitFor();
+  assert.equal(await grid.getAttribute('data-view-kind'), 'day');
+  assert.equal(await grid.locator('.fc-timegrid-col[data-date]').count(), 1);
+  const bounds = await grid.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1,
+    '手机单日日历应完整显示在屏幕内');
+  const strip = page.locator('[data-calendar-week-strip]');
+  const days = strip.locator('[data-date]');
+  assert.equal(await days.count(), 7);
+  const dates = await days.evaluateAll(items => items.map(item => item.dataset.date));
+  assert(dates.includes(today));
+  const selected = dates.includes(shift(today, 1)) ? shift(today, 1) : shift(today, -1);
+  await strip.locator(`[data-date="${selected}"]`).tap();
+  await grid.locator(`.fc-timegrid-col[data-date="${selected}"]`).waitFor();
+  assert.equal(await strip.locator('[aria-pressed=true]').getAttribute('data-date'), selected);
+  await act(page, 'new-event').tap();
+  const editor = form(page, 'event');
+  assert.equal((await editor.locator('[name=start]').inputValue()).slice(0, 10), selected);
+  await editor.locator('[name=title]').fill('手机日历讨论');
+  await editor.locator('[name=start]').fill(selected + 'T10:00');
+  await editor.locator('[name=end]').fill(selected + 'T10:45');
+  await editor.locator('[name=type]').selectOption('meeting');
+  await submit(editor);
+  await editor.waitFor({state:'hidden'});
+  await grid.getByText('手机日历讨论', {exact:true}).tap();
+  await editor.locator('[name=title]').fill('手机日历改期');
+  await editor.locator('[name=start]').fill(selected + 'T20:15');
+  await editor.locator('[name=end]').fill(selected + 'T21:00');
+  await submit(editor);
+  await editor.waitFor({state:'hidden'});
+  const saved = (await snapshot(page)).events.find(event => event.title === '手机日历改期');
+  assert.equal(saved?.start, selected + 'T20:15');
+  assert.equal(saved?.end, selected + 'T21:00');
+  const item = grid.getByText('手机日历改期', {exact:true});
+  await item.waitFor();
+  await page.locator('[data-act=calendar-sidebar][aria-expanded=false]').tap();
+  const meetings = page.locator('#calendar-side [data-calendar-type][value=meeting]');
+  await meetings.uncheck();
+  await item.waitFor({state:'detached'});
+  await meetings.check();
+  await item.waitFor({state:'attached'});
+  await page.locator(`#calendar-side [data-act=pick-day][data-date="${selected}"]`).tap();
+  await page.locator('#calendar-side').waitFor({state:'hidden'});
+  await useCalendarTool(page, 'import');
+  await form(page, 'import').locator('input[type=file]').waitFor();
+  await closeDialog(page);
+  const sunday = dates.at(-1);
+  await strip.locator(`[data-date="${sunday}"]`).tap();
+  await page.getByRole('button', {name:'下一天',exact:true}).tap();
+  const monday = shift(sunday, 1);
+  await grid.locator(`.fc-timegrid-col[data-date="${monday}"]`).waitFor();
+  assert.equal(await days.first().getAttribute('data-date'), monday);
+  await page.locator('[data-search]').fill('手机日历改期');
+  const elsewhere = page.locator('.search-results section').filter({has:page.getByRole('heading', {name:/其他日期/})});
+  await elsewhere.getByRole('button', {name:/定位手机日历改期/}).tap();
+  await grid.locator(`.fc-timegrid-col[data-date="${selected}"]`).waitFor();
+  await item.waitFor();
+  const onScreen = await item.evaluate(el => {
+    const tile = el.getBoundingClientRect();
+    const pane = el.closest('.fc-scroller').getBoundingClientRect();
+    return tile.top >= pane.top && tile.bottom <= pane.bottom;
+  });
+  assert(onScreen, '从其他日期定位晚间日程后，时间轴应自动滚到该日程');
+  await checkPageWidth(page, 'calendar');
 }
 
 async function checkSubtaskProgress(page, taskId) {
@@ -115,7 +292,7 @@ async function checkAuditFilters(page) {
   const now = Date.now();
   await page.clock.setFixedTime(new Date(now - 10 * 86400000));
   try {
-    await act(page, 'free').click();
+    await useCalendarTool(page, 'free');
     await submit(form(page, 'free'));
     await page.locator('#modal-title').filter({hasText: '查询结果'}).waitFor();
     await closeDialog(page);
@@ -377,17 +554,41 @@ async function checkBrowserCalendar(ctx, demoPage) {
     await grid.waitFor();
     assert.equal(await grid.locator('[data-act=event]').count(), 0);
     const meetingTitle = '浏览器独立日历的实验讨论';
-    await act(page, 'new-event').click();
+    const column = grid.locator(`.fc-timegrid-col[data-date="${original.today}"]`);
+    const startSlot = grid.locator('.fc-timegrid-slot-lane[data-time="10:00:00"]');
+    const endSlot = grid.locator('.fc-timegrid-slot-lane[data-time="11:00:00"]');
+    await endSlot.scrollIntoViewIfNeeded();
+    const [col, start, end] = await Promise.all([column.boundingBox(), startSlot.boundingBox(), endSlot.boundingBox()]);
+    const x = col.x + col.width / 2;
+    await page.mouse.move(x, start.y + start.height / 4);
+    await page.mouse.down();
+    await page.mouse.move(x, end.y + end.height * 3 / 4, {steps:10});
+    await page.mouse.up();
     const meeting = form(page, 'event');
+    assert.equal(await meeting.locator('[name=start]').inputValue(), original.today + 'T10:00');
+    assert.equal(await meeting.locator('[name=end]').inputValue(), original.today + 'T11:30');
     await meeting.locator('[name=title]').fill(meetingTitle);
-    await meeting.locator('[name=start]').fill(original.today+'T10:00');
-    await meeting.locator('[name=end]').fill(original.today+'T10:30');
     await submit(meeting);
     await meeting.waitFor({ state: 'hidden' });
-    await grid.getByText(meetingTitle, { exact: true }).first().waitFor();
+    const tile = grid.locator('.fc-event').filter({hasText:meetingTitle});
+    await tile.scrollIntoViewIfNeeded();
+    const eventBox = await tile.boundingBox();
+    const slotHeight = (await startSlot.boundingBox()).height;
+    const grabX = eventBox.x + eventBox.width / 2;
+    const grabY = eventBox.y + slotHeight * 0.75;
+    await page.mouse.move(grabX, grabY);
+    await page.mouse.down();
+    await page.mouse.move(grabX, grabY + slotHeight, {steps:15});
+    await page.mouse.up();
+    assert.equal(await meeting.locator('[name=start]').inputValue(), original.today + 'T10:30');
+    assert.equal(await meeting.locator('[name=end]').inputValue(), original.today + 'T12:00');
+    await closeDialog(page);
+    await tile.click();
+    assert.equal(await meeting.locator('[name=start]').inputValue(), original.today + 'T10:00');
+    await closeDialog(page);
     await page.reload();
     await grid.getByText(meetingTitle, { exact: true }).first().waitFor();
-    await act(page, 'import').click();
+    await useCalendarTool(page, 'import');
     await page.getByRole('link', {name:'从课表 PDF 导入课程'}).click();
     assert.equal(new URL(page.url()).searchParams.get('workspace'), 'browser');
     await page.locator('#try-sample').click();
@@ -415,7 +616,7 @@ async function checkBrowserCalendar(ctx, demoPage) {
     await form(demoPage, 'reset').waitFor({ state: 'hidden' });
     await page.reload();
     await grid.getByText(meetingTitle, { exact: true }).first().waitFor();
-    report.push('浏览器工作台入口打开空白首页，书签与刷新保留手工日程和导入的课表，重置示例不影响个人数据');
+    report.push('浏览器工作台拖选 90 分钟创建日程，拖动已有日程后取消保留原时间，书签与刷新保留手工日程和导入的课表，重置示例不影响个人数据');
   } finally {
     await page.close();
     await goto(demoPage, 'home');
@@ -443,7 +644,7 @@ async function sandboxChecks() {
   await shot(page, 'timeagent-dashboard');
   await goto(page, 'calendar');
   await checkCalendarSidebar(page, old);
-  report.push('日历类型组合筛选、侧栏跨月和选日联动');
+  report.push('桌面默认周视图、前后周导航、组合筛选、迷你月历独立翻月、选日与指定日期跳转');
   await act(page, 'new-event').click();
   let f = form(page, 'event');
   await f.locator('[name=title]').fill('浏览器验收组会');
@@ -483,15 +684,15 @@ async function sandboxChecks() {
   assert(!(await snapshot(second)).events.some((e) => e.id === newEvent.id));
   report.push('日历增改查删、日期校验、三种视图、重复日程、刷新持久化、审计撤销及访客隔离');
   await goto(page, 'calendar');
-  await act(page, 'free').click();
+  await useCalendarTool(page, 'free');
   await submit(form(page, 'free'));
   await page.locator('#modal-title').filter({ hasText: '查询结果' }).waitFor();
   await closeDialog(page);
   const download = page.waitForEvent('download');
-  await act(page, 'export').click();
+  await useCalendarTool(page, 'export');
   const d = await download;
   assert.match(await readFile(await d.path(), 'utf8'), /BEGIN:VCALENDAR/);
-  await act(page, 'import').click();
+  await useCalendarTool(page, 'import');
   f = form(page, 'import');
   const ics =
     'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//QA//ZH\r\nBEGIN:VEVENT\r\nUID:test-browser@example.invalid\r\nDTSTART:20261208T090000Z\r\nDTEND:20261208T100000Z\r\nSUMMARY:ICS 导入验收\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
@@ -502,8 +703,8 @@ async function sandboxChecks() {
   await page.locator('#modal-title').filter({ hasText: 'ICS 导入结果' }).waitFor();
   assert((await snapshot(page)).events.some((e) => e.title === 'ICS 导入验收'));
   await closeDialog(page);
-  await act(page, 'import').click();
-  await page.locator('a[href="./course-import/index.html"]').click();
+  await useCalendarTool(page, 'import');
+  await page.getByRole('dialog').getByRole('link', {name:/从课表 PDF 导入课程/}).click();
   await page.locator('#try-sample').click();
   await page
     .locator('#confirm-form:visible')
@@ -531,7 +732,7 @@ async function sandboxChecks() {
   await page.getByRole('button', { name: '导入工作台日历' }).click();
   await page.locator('#outcome:visible').waitFor();
   assert.equal((await snapshot(page)).events.length, afterPdf);
-  await page.locator('a[href="../#tasks"]').click();
+  await page.getByRole('link', {name:/查看任务计划/}).click();
   report.push('连续空闲查询、ICS 文件导出与导入、读取真实示例 PDF、确认教学周与二次导入去重');
   await act(page, 'new-task').click();
   f = form(page, 'task');
@@ -546,22 +747,46 @@ async function sandboxChecks() {
     .locator('[data-act=task][data-id="' + task.id + '"]')
     .first()
     .click();
-  await form(page, 'task').locator('[data-act=split]').click();
+  const parentTask = form(page, 'task');
+  const draftTitle = '学期实验报告 · 校对版';
+  await parentTask.locator('[name=title]').fill(draftTitle);
+  await parentTask.locator('[data-act=split]').click();
   f = form(page, 'split');
+  await f.locator('[name=sub-title]').fill('取消的拆解修改');
+  await page.keyboard.press('Escape');
+  await parentTask.waitFor();
+  assert.equal(await parentTask.locator('[name=title]').inputValue(),draftTitle);
+  assert.deepEqual((await snapshot(page)).tasks.find(item => item.id === task.id).subtasks, task.subtasks);
+  await parentTask.locator('[data-act=split]').click();
   await f.locator('[name=sub-title]').fill('收集材料');
   await f.locator('[name=sub-minutes]').fill('30');
   await act(page, 'add-split').click();
-  await f.locator('[name=sub-title]').last().fill('撰写分析');
+  await f.locator('[name=sub-title]').last().fill('撰写分析初稿');
   await f.locator('[name=sub-minutes]').last().fill('60');
   await submit(f);
+  await parentTask.waitFor();
+  assert.equal(await parentTask.locator('[name=title]').inputValue(),draftTitle);
+  const afterSplit = (await snapshot(page)).tasks.find(item => item.id === task.id);
+  assert.equal(afterSplit.title,task.title,'保存拆解不应同时提交父任务草稿');
+  assert.deepEqual(afterSplit.subtasks.map(step => step.title),['收集材料','撰写分析初稿']);
+  await submit(parentTask);
+  await parentTask.waitFor({state:'hidden'});
+  assert.equal((await snapshot(page)).tasks.find(item => item.id === task.id).title,draftTitle);
+  const card = page.locator(`[data-task-card="${task.id}"]`);
+  if (!await card.evaluate(el => el.open)) await card.locator('summary').click();
+  await card.locator('[data-act=split]').click();
+  await f.locator('[name=sub-title]').last().fill('撰写分析');
+  await submit(f);
   await f.waitFor({ state: 'hidden' });
+  await page.locator('#dialog').waitFor({state:'hidden'});
+  assert.equal((await snapshot(page)).tasks.find(item => item.id === task.id).subtasks[1].title,'撰写分析');
   await act(page, 'plan').click();
   await submit(form(page, 'plan'));
   await page.locator('#modal-title').filter({ hasText: '排程结果' }).waitFor();
   await closeDialog(page);
   assert((await snapshot(page)).blocks.some((b) => b.taskId === task.id));
   await checkSubtaskProgress(page, task.id);
-  report.push('两步拆解、子任务勾选和刷新持久化、按分钟计算进度、反向排程生成学习时间块');
+  report.push('任务详情拆解取消或保存均返回父草稿，列表可直接保存拆解，子任务按分钟更新进度并参与反向排程');
   await goto(page, 'playground');
   await act(page, 'reset').click();
   await submit(form(page, 'reset'));
@@ -652,6 +877,8 @@ async function sandboxChecks() {
   assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
   const mobile = await createContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const mp = await open(mobile, base.href);
+  await checkMobileCalendar(mp);
+  report.push('手机默认单日和七日日期带、跨周换日、创建与改期、筛选与导入、跨日期搜索后定位到晚间日程，日历完整适配 390px');
   await goto(mp, 'playground');
   await submit(form(mp, 'play'));
   await mp.locator('.trace li').first().waitFor();
@@ -683,7 +910,7 @@ async function privateChecks() {
       AGENT_SEED_DEMO: 'false',
       AGENT_WORKBENCH_TOKEN: token,
       AGENT_SKILL_CLIENTS: JSON.stringify([{ id: 'browser-qa', token: key,
-        tools: ['timeagent_create_event', 'timeagent_list_events', 'timeagent_find_free_time'] }]),
+        tools: ['timeagent_create_event', 'timeagent_list_events', 'timeagent_find_free_time', 'open_workbench', 'create_task'] }]),
     },
   });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
@@ -707,7 +934,7 @@ async function privateChecks() {
     await act(page, 'test-guide').waitFor();
     assert.equal(await page.locator('[data-act="test-connection"], [data-form="unlock"]').count(), 0);
     assert.doesNotMatch(await page.locator('#page').innerText(), /已配置 \d+ 个客户端|browser-qa/);
-    for (const section of workspacePages.filter(section => section !== 'install')) {
+    for (const section of [...workspacePages.filter(section => section !== 'install'), 'connections','approvals','external-plan']) {
       await goto(page, section);
       await form(page, 'unlock').waitFor();
     }
@@ -719,6 +946,34 @@ async function privateChecks() {
     await f.locator('[name=token]').fill(token);
     await submit(f);
     await f.waitFor({ state: 'hidden' });
+    await page.getByRole('heading',{name:'从哪本日历开始？'}).waitFor();
+    await page.locator('[data-home-weather]').getByRole('button', {name:'选择城市'}).click();
+    await page.getByRole('dialog', {name:'选择天气城市'}).getByRole('button', {name:'关闭'}).click();
+    await page.locator('.start-choice[href="#connections"]').click();
+    await page.locator('#page a[href="#connections/feishu"]').first().click();
+    await page.getByRole('heading',{name:'飞书',exact:true}).waitFor();
+    await goto(page,'home');
+    await act(page,'use-local-calendar').click();
+    await page.locator('main[data-section="calendar"] .fc').waitFor();
+    const invoke = async (tool, args, requestId) => {
+      const response = await ctx.request.post(url + 'api/skill/v1', {
+        headers:{Authorization:'Bearer ' + key}, data:{tool, arguments:args, requestId}
+      });
+      assert.equal(response.status(),200);
+      return (await response.json()).result;
+    };
+    const proposal = await invoke('create_task',{title:'核对会议材料',estimateMinutes:30},'check-native-review');
+    const link = await invoke('open_workbench',{page:'approvals',approvalId:proposal.approvalId,browserLocation:'same-device'});
+    const reviewer = await ctx.newPage();
+    try {
+      await reviewer.goto(link.url);
+      await reviewer.locator('.approval-detail').getByText('核对会议材料',{exact:false}).first().waitFor();
+      assert.equal(new URL(reviewer.url()).hash,'#approvals/' + proposal.approvalId);
+      await act(reviewer,'approval-reject').click();
+      await reviewer.locator('.approval-detail [data-status="rejected"]').waitFor();
+      assert.equal((await invoke('get_proposal_status',{approvalId:proposal.approvalId})).status,'rejected');
+    } finally { await reviewer.close(); }
+    report.push('个人首次选择、飞书连接详情与 Agent 单次链接直达原提案，拒绝决定可从同一客户端读回');
     const day = (await (await ctx.request.get(url + 'api/timeagent/state')).json()).state.today;
     await goto(page, 'calendar');
     const grid = page.locator('[data-calendar-content] .fc');
@@ -736,6 +991,7 @@ async function privateChecks() {
       assert.equal(launched.url,url+'#home');
       assert.equal(launchedPage.url(),launched.url);
       await launchedPage.locator('.dash-agenda').getByText('外部 API 同步验收',{exact:true}).waitFor();
+      await launchedPage.locator('[data-home-weather][data-weather-state=empty]').getByRole('button', {name:'选择城市'}).waitFor();
       await launchedPage.reload();
       await launchedPage.locator('.dash-agenda').getByText('外部 API 同步验收',{exact:true}).waitFor();
       const bookmarkPage = await open(launchContext,launched.url);
@@ -790,6 +1046,9 @@ async function privateChecks() {
   }
 }
 try {
+  await checkHomeWeather();
+  await checkReviewedCourseImports(browser);
+  report.push('浏览器与个人工作台课表改名改节、旧系列迁移、同名课程、教学周缩减与解析失败恢复');
   await sandboxChecks();
   await privateChecks();
   assert.deepEqual(problems, []);

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createApplication } from '../../src/server/index.mjs';
+import { runWorkspaceTool } from '../../src/server/timeagent-service.mjs';
 import { openWorkbench, openWorkbenchCalendar } from '../../scripts/lifepilot-open-workbench.mjs';
 
 const owner = 'operator-fixture-key-for-timeagent-20261129';
@@ -35,6 +36,56 @@ async function listen(file, clients) {
   const state = async () => (await request('/api/timeagent/state', null, admin)).data.state;
   return { app, request, skill, state, admin };
 }
+
+test('compound form writes require the corresponding underlying grants for external clients', async t => {
+  const limited = {id:'form-limited',token:'isolated-form-limited-client-credentials',tools:['update_task','save_shortcut']};
+  const complete = {id:'form-complete',token:'isolated-form-complete-client-credentials',tools:[...limited.tools,'save_subtasks','create_category']};
+  const server = await listen(':memory:',[limited,complete]);
+  t.after(() => server.app.close());
+  const workbench = (tool,args) => server.request('/api/timeagent/tool',{tool,arguments:args},server.admin);
+  const created = await workbench('create_task',{title:'权限测试',dueAt:'2027-03-01T15:00',estimateMinutes:20});
+  const id = created.data.result.task.id;
+  await workbench('save_subtasks',{id,subtasks:[{id:'read',title:'阅读',minutes:20}]});
+  const args = {id,completedSteps:[{id:'read',done:true}]};
+  assert.equal((await server.skill(limited,'update_task',args,'limited-check-step')).status,403);
+  assert.equal((await server.state()).tasks[0].progress,0);
+  assert.equal((await server.skill(complete,'update_task',args,'complete-check-step')).status,200);
+  const preset = {name:'原子模板',templateId:'debate-prep',steps:[{key:'match',kind:'event',title:'讨论',
+    dayOffset:0,time:'11:30',minutes:30,type:'personal',categoryId:'@create-debate'}]};
+  assert.equal((await server.skill(limited,'save_shortcut',preset,'limited-category')).status,403);
+  assert.equal((await server.state()).categories.length,0);
+  assert.equal((await server.skill(complete,'save_shortcut',preset,'complete-category')).status,200);
+  assert.equal((await server.state()).categories.length,1);
+});
+
+test('reviewed course imports require deletion grants only when removing obsolete series', async t => {
+  const importer = {id:'course-importer',token:'course-importer-fixture-token-2032',tools:['import_ics']};
+  const editor = {id:'course-editor',token:'course-editor-fixture-token-2032',tools:['import_ics','delete_event']};
+  const server = await listen(':memory:', [importer,editor]);
+  t.after(() => server.app.close());
+  const rows = (groups) => ['BEGIN:VCALENDAR','VERSION:2.0','X-TIMEAGENT-COURSE-REVIEW:2',
+    ...groups.flatMap(([key,run]) => ['BEGIN:VEVENT',`UID:pdf-${key.repeat(64)}-${run}@timeagent.course`,
+      'SUMMARY:同名课程','X-TIMEAGENT-TYPE:course',`DTSTART:203204${run ? '19' : '05'}T080000`,
+      `DTEND:203204${run ? '19' : '05'}T094000`,'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+  const draft = {text:rows([['a',0],['a',1],['b',0]]),replacePdfCourses:true};
+  const first = await server.skill(importer,'import_ics',draft,'first-course-import');
+  assert.equal(first.status,200,JSON.stringify(first.data));
+  assert.equal(first.data.result.created,3);
+  const original = (await server.state()).events;
+  const shortened = {text:rows([['a',0]]),replacePdfCourses:true};
+  assert.equal((await server.skill(importer,'import_ics',{text:shortened.text},'regular-ics')).status,200);
+  assert.equal((await server.skill(importer,'import_ics',shortened,'prune-denied')).status,403);
+  assert.deepEqual((await server.state()).events,original);
+  const changed = await server.skill(editor,'import_ics',shortened,'prune-authorized');
+  assert.equal(changed.status,200,JSON.stringify(changed.data));
+  assert.equal(changed.data.result.removed,1);
+  assert.deepEqual((await server.state()).events,original.filter(event => !event.uid.endsWith('-1@timeagent.course')));
+  const retry = await server.skill(editor,'import_ics',shortened,'prune-authorized');
+  assert.deepEqual(retry.data.result,changed.data.result);
+  const replay = {tool:'import_ics',arguments:shortened,requestId:'prune-authorized'};
+  assert.throws(() => runWorkspaceTool(server.app.store,replay,'Agent · ' + editor.id,
+    {external:true,allowedTools:new Set(['timeagent_import_ics'])}),error => error.status === 403);
+});
 
 test('the desktop opens the private calendar with an expiring single-use launch ticket', async t => {
   const server = await listen(':memory:');

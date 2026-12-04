@@ -52,6 +52,15 @@ test('a page opened without its fragment accepts a pasted same-origin link or ra
   assert.equal(requests.length, 2);
 });
 
+test('a management login keeps the selected proposal and strips the ticket from browser history', async t => {
+  const { client, requests, location } = await openPage(t, { hash:'#open-workbench=' + ticket + '&view=approvals/p-42' });
+  assert.equal(location.hash, '#approvals/p-42');
+  assert.equal(requests.length, 1);
+  assert.equal(client.hasLaunchTicket(), false);
+  await assert.rejects(client.enterWorkbench(origin + '/#open-workbench=' + ticket + '&view=https://example.org'));
+  assert.equal(requests.length, 1);
+});
+
 test('ordinary browsing retains automatic login and removes the fragment even on expiry', async t => {
   const {client,requests,location} = await openPage(t, {hash:'#open-workbench=' + ticket, status:401});
   assert.equal(await client.workbenchLaunch, false);

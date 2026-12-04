@@ -1,6 +1,6 @@
 import { calendarCategory, dayName, esc, hm, ico, md, monday, pretty, priorities, shift } from '../components/ui.mjs';
 import { listEvents } from '../shared/timeagent.mjs';
-import { campusDay, conflictReport, ZONE } from '../shared/timeagent-model.mjs';
+import { campusDay, conflictReport, epoch, freeWindows, MINUTE, wall, ZONE } from '../shared/timeagent-model.mjs';
 import { toolTitle } from '../components/tool-results.mjs';
 import { workspaceAgentPanel } from '../components/workspace-agent.mjs';
 
@@ -16,14 +16,6 @@ function panelHead(icon, title, page, label) {
   return `<header class="dash-head"><h2>${ico(icon, 18)}${title}</h2><a href="#${page}" class="dash-link">${label}${ico('right', 13)}</a></header>`;
 }
 
-function metric(icon, label, count, tone, attrs, element = 'a') {
-  return `<${element} ${attrs} class="dash-metric dash-${tone}" aria-label="${label}，${count} 项">
-    <span class="dash-metric-label"><span class="dash-metric-icon">${ico(icon, 17)}</span>${label}</span>
-    <strong>${count}</strong>
-    <span class="dash-metric-arrow">${ico('arrowUp', 13)}</span>
-  </${element}>`;
-}
-
 function agendaCard(agenda, today, state) {
   const rows = agenda.map((event) => {
     const startsEarlier = event.start.slice(0, 10) < today;
@@ -33,7 +25,7 @@ function agendaCard(agenda, today, state) {
     const category = calendarCategory(state, event);
     const tone = category.key === event.type ? eventTones[event.type] || 'violet' :
       ({blue:'indigo',purple:'violet',green:'mint',ochre:'gold',rose:'coral',cyan:'teal'}[category.color] || 'violet');
-    return `<li><button class="dash-agenda-row dash-${tone}" data-act="event" data-id="${esc(event.seriesId || event.id)}" data-occ="${esc(event.start)}">
+    return `<li><button type="button" class="dash-agenda-row dash-${tone}" data-act="event" data-id="${esc(event.seriesId || event.id)}" data-occ="${esc(event.start)}">
       <span class="dash-time"><strong>${esc(start)}</strong>${end ? `<small>${esc(end)}</small>` : ''}</span>
       <span class="dash-event-mark" aria-hidden="true"></span>
       <span class="dash-event-copy"><span class="dash-event-title"><strong>${esc(event.title)}</strong>${event.allDay ? '' : `<span class="dash-event-status" data-start="${esc(event.start)}" data-end="${esc(event.end)}"></span>`}</span>${event.location ? `<small>${ico('pin', 12)}${esc(event.location)}</small>` : ''}</span>
@@ -60,6 +52,64 @@ export function updateAgendaStatus(root, now = new Date()) {
     const label = active.has(badge) ? '进行中' : badge === next ? '下一项' : '';
     if (badge.textContent !== label) badge.textContent = label;
   }
+}
+
+export function nextArrangement(state, clock) {
+  const today = clock.slice(0,10);
+  const upcoming = listEvents(state, {start:today,end:shift(today,7)}).filter(event => event.end > clock);
+  const event = upcoming.find(item => !item.allDay && item.start.slice(0,10) <= today) || upcoming[0];
+  if (!event) return `<span class="daybook-no-event">${ico('calendar',15)}未来七天暂无安排</span>`;
+  const date = event.start.slice(0,10);
+  const day = date <= today ? '今天' : date === shift(today,1) ? '明天' : md(date);
+  const when = event.allDay ? day + ' · 全天' : event.start <= clock ? '进行中，至 ' + (event.end.slice(0,10) === today ? hm(event.end) : pretty(event.end)) : day + ' ' + hm(event.start);
+  return `<button type="button" class="next-arrangement" data-act="event" data-id="${esc(event.seriesId || event.id)}" data-occ="${esc(event.start)}">
+    ${ico('clock',15)}<span>${esc(when)} · ${esc(event.title)}${event.location ? ' · ' + esc(event.location) : ''}</span>${ico('right',13)}</button>`;
+}
+
+export function daybookHeader(state, clock, greeting, actions) {
+  const day = state.today;
+  return `<div class="daybook-lead">
+    <header class="page-head welcome-head daybook-landscape">
+      <div class="daybook-greeting">
+        <time class="welcome-date" datetime="${esc(day)}">${esc(day.slice(0,4))}年${md(day)}<i aria-hidden="true"></i>星期${dayName(day).slice(1)}</time>
+        <h1>${esc(greeting)}</h1>
+        <div data-next-arrangement>${nextArrangement(state,clock)}</div>
+      </div>
+      <div class="head-actions">${actions}</div>
+    </header>
+    <div class="daybook-weather" data-weather-slot></div>
+  </div>`;
+}
+
+export function nextOpenSlot(state, clock) {
+  const step = 15 * MINUTE;
+  const start = wall((Math.floor(epoch(clock) / step) + 1) * step);
+  const end = shift(clock, 2) + 'T00:00';
+  for (const window of freeWindows(state, {start,end})) {
+    const from = Math.ceil(window.start / step) * step;
+    if (from + 30 * MINUTE <= window.end) return {start:wall(from), end:wall(from + 30 * MINUTE)};
+  }
+}
+
+export function openSlotSummary(state, clock) {
+  const slot = nextOpenSlot(state, clock);
+  const when = slot && ((slot.start.slice(0,10) === clock.slice(0,10) ? '今天 ' : '明天 ') + hm(slot.start) + '–' + hm(slot.end));
+  return `<button type="button" class="daybook-signal slot-signal" data-act="${slot ? 'use-open-slot' : 'free'}"
+    ${slot ? `data-start="${esc(slot.start)}" data-end="${esc(slot.end)}"` : ''}>
+    <span class="signal-icon">${ico('clock',19)}</span><span class="signal-title">日历空档 · 30 分钟</span>
+    <strong>${when || '查找其他日期'}</strong><span class="signal-arrow">${ico('right',14)}</span></button>`;
+}
+
+function dailyOverview(state, clock, pending, report) {
+  const count = report.conflicts.length;
+  const total = state.tasks.length;
+  return `<div class="daybook-signals">
+    <div data-open-slot>${openSlotSummary(state,clock)}</div>
+    <a href="#tasks" class="daybook-signal task-signal"><span class="signal-icon">${ico('tasks',19)}</span><span class="signal-title">任务进度</span>
+      <strong>${total ? `已完成 ${total-pending} / ${total} 项` : '添加第一项任务'}</strong><span class="signal-arrow">${ico('right',14)}</span></a>
+    <button type="button" data-act="conflicts" class="daybook-signal conflict-signal${count ? ' has-conflict' : ''}"><span class="signal-icon">${ico(count ? 'warn' : 'check',19)}</span>
+      <span class="signal-title">本周日程</span><strong>${count ? `${count}${report.truncated ? '+' : ''} 处时间冲突` : '没有时间冲突'}</strong><span class="signal-arrow">${ico('right',14)}</span></button>
+  </div>`;
 }
 
 function weekCard(events, week, today) {
@@ -92,9 +142,9 @@ function taskCard(tasks, today) {
     const date = task.dueAt.slice(0, 10);
     const when = (date === today ? '今天 ' + hm(task.dueAt) : pretty(task.dueAt)) + ' 截止';
     const tone = { high: 'coral', medium: 'gold', low: 'indigo' }[task.priority] || 'indigo';
-    return `<li><button class="dash-task-row dash-${tone}" data-act="task" data-id="${esc(task.id)}">
+    return `<li><button type="button" class="dash-task-row dash-${tone}" data-act="task" data-id="${esc(task.id)}">
       <span class="dash-task-check" aria-hidden="true"></span><span class="dash-task-copy">
-      <strong>${esc(task.title)}</strong><small>${esc(when)}</small></span><span class="dash-priority">${esc(priorities[task.priority] || '待办')}</span>
+      <strong>${esc(task.title)}</strong><small>${esc(when)}</small></span><span class="dash-priority">${esc(priorities[task.priority] || '待办')}</span>${ico('right',13)}
     </button></li>`;
   }).join('');
   return `<section class="dash-panel dash-tasks">${panelHead('tasks', '待办任务', 'tasks', '全部任务')}
@@ -132,7 +182,7 @@ function activityCard(history, evidence) {
   return `<section class="dash-panel dash-activity">${panelHead('history', 'Agent 最近执行记录', 'audit', '全部记录')}${body}</section>`;
 }
 
-function skillCard(connections, personal, workspaceId) {
+function skillCard(connections, personal, workspaceId, overview) {
   const connected = personal && connections.length > 0;
   const browser = new URLSearchParams(location.search).get('workspace') === 'browser';
   const status = personal ? (connected ? `已配置 ${connections.length} 个客户端` : '尚未配置客户端') : browser ? '浏览器工作台' : '示例工作区';
@@ -141,20 +191,38 @@ function skillCard(connections, personal, workspaceId) {
     <div class="dash-connection"><span class="dash-status-light ${connected ? 'connected' : ''}"></span><span><strong>${status}</strong><small>${detail}</small></span></div>
     ${personal && workspaceId ? `<details class="dash-workspace-id"><summary>核对工作区编号</summary><code>${esc(workspaceId)}</code><small>应与 Agent 返回的工作区编号一致。</small></details>` : ''}
     ${personal ? '' : `<a class="dash-link" href="#install">${ico('plug',15)}找到与 Agent 共用的工作台${ico('right',13)}</a>`}
-    <a class="dash-link" href="${personal || browser ? '#calendar' : './?workspace=browser#calendar'}">${ico('calendar', 15)}打开我的网页日历${ico('right', 13)}</a>
+    ${overview ? `<a class="dash-link" href="#connections">${ico('plug',15)}${overview.connectedCount ? '管理已配置的 ' + Number(overview.connectedCount) + ' 个应用' : '连接日历和其他应用'}${ico('right',13)}</a>`
+      : `<a class="dash-link" href="${personal || browser ? '#calendar' : './?workspace=browser#calendar'}">${ico('calendar', 15)}打开我的网页日历${ico('right', 13)}</a>`}
   </section>`;
 }
 
-function shortcutBar(shortcuts) {
+function shortcutBar(shortcuts, personal) {
   const active = (shortcuts || []).filter(item => !item.archived);
   const links = active.length
     ? active.slice(0, 3).map(item => `<button type="button" class="shortcut-pill" data-act="custom-run" data-id="${esc(item.id)}">${ico('play', 13)}${esc(item.name)}</button>`).join('')
-    : '<a href="#customize" class="shortcut-pill">体验「准备模辩」</a>';
+    : `<a href="#customize" class="shortcut-pill">${personal ? '创建快捷功能' : '体验「准备模辩」'}</a>`;
   return `<section class="dash-panel dash-shortcuts" aria-label="我的快捷功能">
     ${panelHead('bolt', '我的快捷功能', 'customize', '管理')}<div class="dash-shortcut-items">${links}</div></section>`;
 }
 
+function pendingNotice(count) {
+  if (!count) return '';
+  return `<a class="dash-review-notice" href="#approvals">${ico('shield',19)}<span><strong>${count} 项操作等你确认</strong><small>查看目标应用和即将写入的内容</small></span>${ico('right',16)}</a>`;
+}
+
+function welcomeChoices() {
+  return `<section class="dash-panel start-panel"><header><h2>从哪本日历开始？</h2><p>已授权的 Agent 和这个工作台会共用你的选择与安排。</p></header>
+    <div class="start-choices">
+      <a href="#connections" class="start-choice"><span class="start-icon">${ico('plug',22)}</span><strong>连接已有日历</strong>
+        <span>使用 iCloud 或 Google 日历中的安排查找空档。</span><b>选择应用 ${ico('arrow',15)}</b></a>
+      <button type="button" class="start-choice" data-act="use-local-calendar"><span class="start-icon">${ico('calendar',22)}</span><strong>使用工作台日历</strong>
+        <span>直接记录日程和待办，也可以导入自己的课表。</span><b>开始使用 ${ico('arrow',15)}</b></button>
+    </div><a class="text-link" href="./course-import/">${ico('upload',14)} 从 PDF 课表开始</a></section>`;
+}
+
 export function dashboard(state, connections, personal, evidence, agentView, host) {
+  const review = personal ? pendingNotice(host.overview?.pendingCount) : '';
+  if (personal && host.firstUse) return `<div class="ta-dashboard">${review}${welcomeChoices()}</div>`;
   const today = state.today;
   const week = monday(today);
   const range = { start: week, end: shift(week, 7) };
@@ -163,16 +231,12 @@ export function dashboard(state, connections, personal, evidence, agentView, hos
   const agenda = events.filter((event) => event.start < dayEnd && event.end > today + 'T00:00');
   const pending = state.tasks.filter((task) => task.progress < 100).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const report = conflictReport(state, range);
-  const conflicts = report.conflicts.length;
   return `<div class="ta-dashboard">
-    <div class="stats dash-stats">
-      ${metric('calendar', '今日安排', agenda.length, 'indigo', `type="button" data-act="pick-day" data-date="${esc(today)}"`, 'button')}
-      ${metric('tasks', '待办任务', pending.length, 'violet', 'href="#tasks"')}
-      ${metric('warn', '本周冲突', conflicts === 500 && report.truncated ? '500+' : conflicts, conflicts ? 'coral' : 'mint', 'type="button" data-act="conflicts"', 'button')}
-    </div>
+    ${review}
+    ${dailyOverview(state,host.clock,pending.length,report)}
     <div class="dash-columns">
-      <div class="dash-column">${agendaCard(agenda, today, state)}${workspaceAgentPanel(agentView,evidence,host)}${activityCard(state.history || [], personal || host.browser ? null : evidence)}</div>
-      <div class="dash-column">${taskCard(pending, today)}${weekCard(events, week, today)}${shortcutBar(state.shortcuts)}${skillCard(connections, personal, state.workspaceId)}</div>
+      <div class="dash-column">${agendaCard(agenda, today, state)}${weekCard(events, week, today)}${activityCard(state.history || [], personal || host.browser ? null : evidence)}</div>
+      <div class="dash-column">${taskCard(pending, today)}${workspaceAgentPanel(agentView,evidence,host)}${shortcutBar(state.shortcuts, personal)}${skillCard(connections, personal, state.workspaceId, host.overview)}</div>
     </div>
   </div>`;
 }

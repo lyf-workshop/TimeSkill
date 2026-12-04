@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { createState, runTool, toolDefinitions } from '../shared/timeagent.mjs';
-import { eventPage, range } from '../shared/timeagent-model.mjs';
+import { catalogNameKey, eventPage, range } from '../shared/timeagent-model.mjs';
 import { shortcutRequirements } from '../shared/timeagent-shortcuts.mjs';
 import { academicEvents } from './academic.mjs';
 import { toolEnabled } from './skill-catalog.mjs';
@@ -86,7 +86,7 @@ function summary(value, remaining = { count: 150, chars: 8000 }, depth = 0) {
     return items;
   }
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).slice(0, 45).map(([key, item]) =>
+    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'originalIcs').slice(0, 45).map(([key, item]) =>
       [key.slice(0, 100), redactKey.test(key) ? '[已隐藏]' : summary(item, remaining, depth + 1)]));
   }
   return value ?? null;
@@ -162,17 +162,32 @@ export function runWorkspaceTool(store, input, source, { external = false, allow
       if (signature) workspace.timeAgentReceipts = (workspace.timeAgentReceipts ?? []).filter(item => item.at > Date.now() - receiptTtl);
       const prior = signature && workspace.timeAgentReceipts.find(item => item.source === source && item.requestId === requestId);
       if (prior && prior.signature !== signature) throw new RequestError('该请求 ID 已用于另一组参数。', 409);
+      function checkCourseRemoval(result) {
+        if (external && tool === 'import_ics' && args.replacePdfCourses && result.removed &&
+            (!allowedTools?.has('timeagent_delete_event') || !toolEnabled(workspace,'timeagent_delete_event'))) {
+          throw new RequestError('替换旧教学周需要删除日程权限。',403);
+        }
+      }
       // A successful create becomes an update on the next execution. A retry
       // must recheck the original operation's grants, including after restart.
       let requiredTools;
-      if (external && shortcut) {
-        requiredTools = prior ? prior.requiredTools : shortcutRequirements(state, args);
+      const completingSteps = tool === 'update_task' && args.completedSteps;
+      const presetCategory = tool === 'save_shortcut' && args.steps?.some(step => step.categoryId === '@create-debate');
+      if (external && (shortcut || completingSteps || presetCategory)) {
+        if (prior) requiredTools = prior.requiredTools;
+        else if (shortcut) requiredTools = shortcutRequirements(state,args);
+        else if (completingSteps) requiredTools = ['save_subtasks'];
+        else {
+          const category = state.categories.find(item => catalogNameKey(item.name) === '辩论');
+          requiredTools = !category ? ['create_category'] : category.archived ? ['update_category'] : [];
+        }
         const available = name => allowedTools?.has('timeagent_' + name) && toolEnabled(workspace, 'timeagent_' + name);
         if (!available(tool) || !Array.isArray(requiredTools) || !requiredTools.every(available)) {
           throw new RequestError('此快捷操作包含未获授权的工具。', 403);
         }
       }
       if (prior) {
+        checkCourseRemoval(prior.result);
         const entry = { ...auditEntry(source, tool, args, { replayed: true, originalEntryId: prior.entryId }, 'success'), ...transport };
         const next = prepend(state, entry);
         storeNative(workspace, next);
@@ -187,6 +202,7 @@ export function runWorkspaceTool(store, input, source, { external = false, allow
       const isolatedHistory = external && tool === 'list_audit';
       const scoped = isolatedHistory ? { ...state, history: state.history.filter(entry => entry.source === source) } : state;
       const outcome = runTool(scoped, tool, args, { source });
+      checkCourseRemoval(outcome.result);
       if (external && ['get_timetable', 'find_free_time', 'list_events'].includes(tool)) {
         const coverage = calendarCoverage(workspace, state, calendar, tool, args, outcome.result);
         outcome.result.coverage = coverage;

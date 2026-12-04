@@ -22,7 +22,7 @@ test('iCloud discovers Apple CalDAV calendars and reports expanded, all-day, and
   assert(!JSON.stringify(getIcloudCalendarStatus(baseEnv)).includes(password));
   assert.deepEqual(icloudCalendarTools.map(({ name, write }) => [name, write]), [
     ['icloud_calendar_discover', false], ['icloud_calendar_list', false],
-    ['icloud_calendar_create', true], ['icloud_calendar_update', true],
+    ['icloud_calendar_create', true], ['icloud_calendar_update', true], ['icloud_calendar_delete_event', true],
   ]);
   const { call } = fixture((url, options) => {
     assert.equal(url, target);

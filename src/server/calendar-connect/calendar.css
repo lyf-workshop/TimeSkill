@@ -21,3 +21,19 @@ fieldset { min-width:0; margin:22px 0 14px; padding:0; border:0; }
 #choices label { display:flex; align-items:center; gap:10px; padding:10px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 input[type=radio] { accent-color:var(--accent); height:18px; width:18px; }
 #message:not(:empty) { margin:14px 0; font-weight:550; }
+button { touch-action:manipulation; transition:background-color .15s ease,box-shadow .15s ease,scale .12s ease; }
+.help-link,.text-button { min-height:44px; align-content:center; border-radius:7px; }
+#choices label { min-height:44px; border-radius:6px; cursor:pointer; }
+#choices label:has(:checked) { background:color-mix(in srgb,var(--accent) 10%,var(--surface)); box-shadow:inset 3px 0 var(--accent); }
+@media (hover:hover) {
+  .primary:not(:disabled):hover { background:color-mix(in srgb,var(--accent) 88%,var(--ink)); box-shadow:0 2px 8px #153d3026; }
+  .text-button:not(:disabled):hover,#choices label:hover { background:color-mix(in srgb,var(--accent) 8%,var(--surface)); }
+}
+button:not(:disabled):active { scale:.985; filter:brightness(.93); }
+:is(a,button,input):focus-visible { outline:2px solid var(--accent); outline-offset:3px; box-shadow:0 0 0 3px var(--surface); }
+button:disabled { cursor:not-allowed; }
+button[aria-busy='true'] { cursor:progress; box-shadow:inset 0 -3px 0 currentColor; }
+@media (prefers-reduced-motion:reduce) {
+  button { transition:none; }
+  button:not(:disabled):active { scale:none; }
+}

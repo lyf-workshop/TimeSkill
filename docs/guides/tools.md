@@ -85,8 +85,9 @@ stdio 传输入口为 `node scripts/lifepilot-mcp.mjs`。客户端从 `LIFEPILOT
 | 查看我的日历和偏好 | `icloud_calendar_discover` 列出实际日历与写权限。`icloud_calendar_list_preferences` 返回当前账户与规则；`usable` 表示规则的目标仍可使用。 |
 | 记住、停用或忘记某个分类 | `icloud_calendar_save_preference` 保存当前账户、用户标签和目标日历，也可以按标签修改或停用。`icloud_calendar_remove_preference` 删除当前账户的规则。 |
 | 新建到一本日历 | `icloud_calendar_create` 提交账户、标题、含偏移的起止时间和可选地点。单次指定用 `calendarName`，按已保存的类别用 `preferenceLabel`，用户已区分重名日历时传其 `calendarId`。提案固定到具体日历，后续改偏好不会改变该提案。 |
+| 删除普通活动 | 调用 `icloud_calendar_delete_event`，传入最近一次成功创建或改期的 `sourceApprovalId`，或提交在原日历查询到的账户、日历、资源标识、UID 和 ETag。用户在聊天或工作台核对标题和时间后批准，工具验证原资源已消失并返回删除回执。 |
 | 改期已有活动 | “刚才的组会推迟半小时”可用 `icloud_calendar_shift` 传原提案编号和 `minutes:30`，系统从原回执计算时间。已给出新起止时间时，可向 `icloud_calendar_update` 提交 `sourceApprovalId` 和新时间。对于从别处创建的事件，先用 `icloud_calendar_list` 在原日历和原时间段查回，再提交原账户、日历、资源标识、UID、ETag 和新时间。重复、全天和邀请事件请在原日历应用处理。 |
-| 核对结果 | 在个人工作台「执行记录 → 审批外部写入」确认，随后用 `get_proposal_status` 查看同一提案里的 `readback`。回执可与日历名称、事件标识和时间交叉核对。结果待核对时，用 `verification` 查询原目标。 |
+| 核对结果 | Agent 在聊天里展示具体改动，用户明确同意后由该 Agent 调用 `confirm_icloud_event_proposal`。也可在个人工作台「待确认事项」确认或拒绝。已执行的新增、改期和删除可在对应的执行记录中撤回。随后用 `get_proposal_status` 查看同一提案里的 `readback`。回执可与日历名称、事件标识和时间交叉核对。结果待核对时，用 `verification` 查询原目标。 |
 
 ## Skill 与演示的分工
 

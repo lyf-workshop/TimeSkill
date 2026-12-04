@@ -203,11 +203,22 @@
 .agent-inspection h2 code { font-size: 12px; overflow-wrap: anywhere; }
 .audit-inspector { display: flex; position: relative; flex-wrap: wrap; padding: 0 17px 13px; }
 .audit-inspector > label { color: var(--sub); padding: 6px 10px; border-bottom: 2px solid transparent; cursor: pointer; font-size: 12px; }
-.audit-radio:focus-visible + label { outline: 2px solid var(--agent-purple); }
+.audit-radio:focus-visible + label { outline: 2px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-gap); }
 .audit-radio:checked + label { color: var(--agent-purple); border-color: var(--agent-purple); font-weight: 650; }
 .inspection-body { width: 100%; order: 1; display: none; }
 .audit-radio:checked + label + .inspection-body { display: block; }
 .inspection-body pre { background: var(--agent-wash); max-height: 300px; }
+.client-support button { padding-inline: 8px; border-radius: 7px; }
+.install-guide-tabs :is(a,button), .audit-inspector > label { border-radius: 7px 7px 0 0; }
+@media (hover: hover) {
+  .install-guide-tabs :is(a,button):hover, .client-support button:hover, .audit-inspector > label:hover {
+    color: var(--agent-purple); background: var(--agent-wash);
+  }
+}
+@media (pointer: coarse) {
+  .agent-scene, .client-support button, .install-guide-tabs :is(a,button), .audit-inspector > label,
+  .console-panel .trace summary, .console-heading .console-evidence { min-height: 44px; }
+}
 @media (max-width: 1200px) and (min-width: 901px) {
   .agent-play-layout { gap: 10px; grid-template-columns: minmax(135px, .67fr) minmax(230px, 1.4fr) minmax(180px, 1fr); }
   .agent-instruction .scenario-fields { grid-template-columns: 1fr; }

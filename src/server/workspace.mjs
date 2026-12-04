@@ -91,8 +91,9 @@ export function shiftDay(day, days) {
   return date.toISOString().slice(0, 10);
 }
 
-export function recordActivity(state, title, detail, { kind = 'local', undo = null, status = 'done' } = {}) {
-  const item = { id: randomUUID(), title, detail, kind, undo, status, undone: false, createdAt: new Date().toISOString() };
+export function recordActivity(state, title, detail, { kind = 'local', undo = null, status = 'done', approvalId } = {}) {
+  const item = { id: randomUUID(), title, detail, kind, undo, status, undone: false, createdAt: new Date().toISOString(),
+    ...(approvalId && {approvalId}) };
   state.activity.unshift(item);
   return item;
 }

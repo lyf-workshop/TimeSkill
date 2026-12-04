@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createApplication } from '../../src/server/index.mjs';
+import { listOnboardingIntegrations, readCalendarChoices, saveVerifiedGoogleCalendar } from '../../scripts/lifepilot-onboarding.mjs';
 
 const path = '/api/onboarding/integrations';
 const key = 'only-accepted-in-this-isolated-workspace';
 
-async function fixture(t) {
+async function fixture(t, overrides = {}) {
   const saved = new Map();
   const exchanges = [];
   const app = createApplication({ mode: 'personal', file: ':memory:', startJobs: false,
@@ -18,6 +22,7 @@ async function fixture(t) {
         exchanges.push({ url, body });
         return Response.json({ code: 0, access_token: 'synthetic-access', refresh_token: 'synthetic-refresh', expires_in: 3600 });
       },
+      ...overrides,
     },
   });
   app.server.listen(0, '127.0.0.1');
@@ -84,4 +89,46 @@ test('Google Tasks OAuth requests only Tasks scopes and stores its own refreshin
   assert.equal(saved.get('google-tasks').GOOGLE_TASKS_REFRESH_TOKEN, 'synthetic-refresh');
   assert.equal(saved.get('google-tasks').GOOGLE_TASKLIST_ID, 'selected-list');
   assert(!saved.has('gmail'));
+});
+
+test('workbench Google Calendar verifies the selected calendar before saving to the calendar account', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'timeskill-calendar-web-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const selections = [];
+  const options = { root, port: 0, reload: false, fetch: async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === 'https://oauth2.googleapis.com') {
+      assert.equal(init.body.get('grant_type'), 'refresh_token');
+      assert.equal(init.body.get('client_id'), 'calendar-client');
+      return Response.json({access_token:'calendar-fixture-access'});
+    }
+    assert.equal(init.headers.Authorization, 'Bearer calendar-fixture-access');
+    assert.equal(url.origin, 'https://www.googleapis.com');
+    selections.push(url.pathname);
+    return Response.json({}, {status: url.pathname.includes('unavailable') ? 404 : 200});
+  }};
+  const { request, post, headers, saved } = await fixture(t, {
+    saveGoogleCalendar: fields => saveVerifiedGoogleCalendar(fields, options),
+  });
+  const listing = await (await request('/api/timeagent/integrations', {headers})).json();
+  const schema = listing.providers.find(item => item.id === 'google-calendar');
+  assert(schema.oauthFields.some(field => field.key === 'GOOGLE_CALENDAR_ID'));
+  assert(schema.fields.some(field => field.key === 'GOOGLE_REFRESH_TOKEN' && field.secret));
+  assert(!(await (await request(path, {headers})).json()).providers.some(item => item.id === 'google-calendar'));
+  const fields = {GOOGLE_CLIENT_ID:'calendar-client', GOOGLE_CLIENT_SECRET:'calendar-secret', GOOGLE_CALENDAR_ID:'lab@example.com'};
+  const start = await post(path + '/google-calendar', {oauth:true, returnTo:'connections', credentials:fields}, headers);
+  const consent = new URL((await start.json()).authorizationUrl);
+  assert.equal(consent.searchParams.get('scope'), 'https://www.googleapis.com/auth/calendar.events');
+  const callback = await request(path + '/google-calendar/callback?code=fixture-code&state=' + consent.searchParams.get('state'),
+    {headers:{cookie:start.headers.get('set-cookie').split(';',1)[0], 'Sec-Fetch-Site':'cross-site'}});
+  assert.equal(callback.headers.get('location'), '/?connected=google-calendar#connections/google-calendar');
+  assert.deepEqual(selections, ['/calendar/v3/calendars/lab%40example.com/events']);
+  assert.equal((await readCalendarChoices(options)).choices[0].selection, 'lab@example.com');
+  const update = credentials => post(path + '/google-calendar', {credentials:{...fields,GOOGLE_REFRESH_TOKEN:'calendar-fixture-refresh',...credentials}}, headers);
+  assert.equal((await update({GOOGLE_CALENDAR_ID:'unavailable'})).status, 502);
+  assert.equal((await readCalendarChoices(options)).choices[0].selection, 'lab@example.com');
+  assert.equal((await update({GOOGLE_CALENDAR_ID:''})).status, 200);
+  assert.equal((await readCalendarChoices(options)).choices[0].selection, 'primary');
+  assert.equal(saved.size, 0);
+  assert.deepEqual(await listOnboardingIntegrations(options), []);
 });

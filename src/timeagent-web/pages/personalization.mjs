@@ -156,12 +156,6 @@ function presetWithCategory(state) {
 }
 
 async function saveShortcut(ctx, args) {
-  if (args.steps.some(step => step.categoryId === debateCategory)) {
-    let category = (ctx.state.categories || []).find(item => item.name === '辩论');
-    if (!category) category = (await ctx.perform('create_category',{name:'辩论',color:'ochre'})).category;
-    if (category.archived) category = (await ctx.perform('update_category',{id:category.id,archived:false})).category;
-    args = {...args,steps:args.steps.map(step => step.categoryId === debateCategory ? {...step,categoryId:category.id} : step)};
-  }
   await ctx.perform('save_shortcut',args);
   ctx.closeModal();
   ctx.render();

@@ -1,6 +1,6 @@
 .ta-dashboard .dash-overview { display: block; }
 .dash-workspace-id { margin: 0 15px 6px; color: var(--sub); font-size: 12px; }
-.dash-workspace-id summary { cursor: pointer; }
+.dash-workspace-id summary { width: fit-content; }
 .dash-workspace-id code, .dash-workspace-id small { display: block; margin: 5px 0; }
 .dash-workspace-id code { overflow-wrap: anywhere; user-select: all; }
 .workspace-agent { overflow: hidden; }
@@ -25,10 +25,32 @@
 .workspace-agent-trace details { padding: 5px 0 1px 8px; }
 .workspace-agent-trace pre { max-height: 14rem; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
 .workspace-agent-example { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }
-.workspace-agent-example > summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--accent); cursor: pointer; font-size: 13px; }
+.workspace-agent-example > summary { display: flex; align-items: center; gap: 7px; width: 100%; color: var(--accent); font-size: 13px; }
+.workspace-agent-example > summary svg:last-child { margin-inline-start: auto; }
 .workspace-agent-example > summary::-webkit-details-marker { display: none; }
 .workspace-agent-example[open] > summary svg:last-child { transform: rotate(90deg); }
 .workspace-agent-example .workflow-replay { margin: 12px 0; }
 .workspace-recording video { display: block; width: 100%; aspect-ratio: 16/9; background: #181725; border-radius: 7px; }
 .workspace-recording > div { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--sub); }
 dialog:has(.workspace-recording) { width: min(860px,calc(100% - 24px)); }
+.workspace-agent :is(.workspace-agent-trace,.workspace-agent-example,.workflow-import) summary,
+.dash-workspace-id summary { padding: 5px 7px; margin-inline-start: -7px; border-radius: 6px; cursor: pointer; min-height: 32px; overflow-wrap: anywhere; }
+.workspace-agent :is(.workspace-agent-example,.workspace-agent-trace,.workflow-import)[open] > summary { color: var(--accent); font-weight: 600; }
+.workspace-agent-example[open] > summary { background: var(--dash-soft); }
+.workspace-agent .workflow-steps button[aria-pressed=true] { position: relative; }
+.workspace-agent .workflow-steps button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset: auto 7px 1px; height: 2px; background: var(--accent); border-radius: 2px;
+}
+.workspace-agent-unavailable > .text-link { min-height: 32px; }
+@media (hover:hover) {
+  .workspace-agent :is(summary,.workflow-steps button,.workflow-replay footer button):hover,
+  .dash-workspace-id summary:hover { color: var(--accent); background: var(--dash-soft); }
+  .workspace-agent .workflow-steps button[aria-pressed=true]:hover { background: var(--tint); }
+}
+.workspace-agent :is(summary,.workflow-steps button,.workflow-replay footer button):active,
+.dash-workspace-id summary:active { background: var(--tint); color: var(--accent); }
+@media (pointer:coarse) {
+  .workspace-agent :is(.btn,.text-link,summary,.workflow-steps button,.workflow-replay footer button), .dash-workspace-id summary { min-height: 44px; }
+  .workspace-agent :is(.workspace-agent-trace,.workflow-import) summary,.dash-workspace-id summary { align-content: center; }
+  .workspace-agent .workflow-steps { gap: 4px; }
+}

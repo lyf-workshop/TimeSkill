@@ -120,7 +120,7 @@ export function executeScenario(initial,id,overrides,runTool) {
     decision = '已拆为 ' + names.length + ' 项工作。' + (missing ? '截止前还有 ' + missing.remainingMinutes + ' 分钟无法安排。' : '剩余工作均已排入截止前的空档。');
   } else {
     const check = invoke('check_conflicts',{start,end});
-    const occupied=check.events.filter(e => e.type !== 'focus' && e.sourceKey !== 'demo:volunteer');
+    const occupied=check.events.filter(e => !e.transparent && !e.taskId && e.sourceKey !== 'demo:volunteer');
     if (occupied.length || check.ruleWindows.length) {
       alternatives(check,occupied);
     } else {

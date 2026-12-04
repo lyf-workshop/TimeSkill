@@ -105,6 +105,9 @@ button {
   border-radius: 8px;
   cursor: pointer;
   justify-self: start;
+  min-height: 44px;
+  touch-action: manipulation;
+  transition: background-color .15s ease, box-shadow .15s ease, scale .12s ease;
 }
 .secondary {
   color: var(--ink);
@@ -113,6 +116,20 @@ button {
 }
 button:disabled {
   opacity: 0.55;
+  cursor: not-allowed;
+}
+button[aria-busy='true'] { cursor: progress; box-shadow: inset 0 -3px 0 currentColor; }
+@media (hover:hover) {
+  button:not(:disabled):hover { background: #5140c2; box-shadow: 0 2px 7px #30277133; }
+  button.secondary:not(:disabled):hover { background: color-mix(in srgb,var(--accent) 8%,var(--surface)); border-color: var(--accent); }
+}
+button:not(:disabled):active { scale: .98; filter: brightness(.93); }
+:is(button,a,summary,input,select):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 3px var(--surface);
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:not(:disabled):active { scale: none; }
 }
 .buttons,
 .demo-fields {

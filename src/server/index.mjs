@@ -11,13 +11,17 @@ import { calendarForRemoval, calendarRevision, configuredCalendars, normalizeCal
 import { callIntegration, getIntegrations } from './integrations.mjs';
 import { createManagedIntegrationRoutes, isManagedOAuthCallback } from './onboarding-integrations.mjs';
 import { createIcloudBrowserSetup, serveCalendarSetupAsset } from './icloud-browser-onboarding.mjs';
+import { isIcloudEventWrite } from './icloud-event-approval.mjs';
 import { makeBriefing, processDueJobs } from './proactive.mjs';
 import { createSkillApi } from './skill-api.mjs';
 import { createWorkbenchLinks } from './workbench-links.mjs';
 import { readTimeAgent, runWorkspaceTool, recordExternalCall } from './timeagent-service.mjs';
 import { archiveDownload, serveTimeAgentAsset } from './timeagent-site.mjs';
 import { isWorkbenchDataRoute } from './workbench-browser-routes.mjs';
+import { workbenchApprovals, workbenchIntegrations, workbenchOverview } from './workbench-approvals.mjs';
 import { createWorkspaceAssistant } from './timeagent-assistant.mjs';
+import { externalPlanning } from './external-planning.mjs';
+import { runAppAction, workbenchAppTools } from './workbench-app-actions.mjs';
 import { setSkillEnabled, skillDownload, skillListings } from './skill-catalog.mjs';
 import { addNotice, asInstant, calendarRange, cleanText, createStore, editMemory, executeLocal, findItem, localDay,
   normalizeEvent, planningHorizonDays, publicState, rebuildPlan, recordActivity, removeMemory, removeWorkspaceItem,
@@ -236,8 +240,11 @@ function createCalendarSync(store, env, call) {
 }
 
 export function createApplication({ env = process.env, file = env.AGENT_DB_FILE || fileURLToPath(new URL('data/workspace.sqlite', root)),
-  call = callIntegration, callUndo, startJobs = true, mode = 'local', publicOrigin, localWorkbenchOrigin, onboardingIntegrations, operatorSession } = {}) {
+  call = callIntegration, callUndo, startJobs = true, syncOnStart = true, mode = 'local', publicOrigin, localWorkbenchOrigin, onboardingIntegrations, operatorSession } = {}) {
   publicOrigin = parsePublicOrigin(publicOrigin);
+  if (onboardingIntegrations?.calendarBindings && !env.AGENT_MANAGED_CALENDAR_BINDINGS) {
+    env = { ...env, AGENT_MANAGED_CALENDAR_BINDINGS: onboardingIntegrations.calendarBindings };
+  }
   if (publicOrigin && mode === 'local') throw new Error('对外开放工作台需要 personal 或 demo 模式。');
   const trustedProxyIp = publicOrigin && mode === 'personal' ? parseTrustedProxyIp(env.AGENT_TRUSTED_PROXY_IP) : undefined;
   const store = createStore(file, env);
@@ -250,13 +257,20 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
   try { skillApi = createSkillApi(store, env, { call, requireOperator: mode === 'personal', operatorSession,
     openWorkbenchLink: mode === 'personal' ? args => workbenchLinks.open(args) : undefined,
     workbenchUrl: mode === 'personal' && publicOrigin ? publicOrigin + '/#home' : undefined,
-    syncCalendar: providerId => syncCalendar(selectCalendar(env, providerId)) }); }
+    syncCalendar: providerId => syncCalendar(selectCalendar(env, providerId)),
+    refreshAfterCalendarWrite: name => refreshAfterCalendarWrite(name) }); }
   catch (error) { store.close(); throw error; }
   const integrationStatus = () => getIntegrations(env);
+  const canChooseCalendar = typeof onboardingIntegrations?.rememberCalendarDefault === 'function';
+  const calendarBindings = onboardingIntegrations?.calendarBindings || {};
+  const overviewFor = workspace => ({
+    ...workbenchOverview(workspace, integrationStatus()),
+    ...(env.AGENT_DEFAULT_CALENDAR_PROVIDER === 'local' && {localCalendarSelected: true}),
+  });
   const agent = createAgent(store, env, { call });
   const refreshAfterCalendarWrite = (toolName) => {
     const provider = toolName === 'google_calendar_create' ? selectCalendar(env, 'google-calendar')
-      : ['icloud_calendar_create', 'icloud_calendar_update'].includes(toolName) ? selectCalendar(env, 'icloud-calendar') : calendarForRemoval(toolName);
+      : isIcloudEventWrite(toolName) || toolName === 'icloud_calendar_restore_event' ? selectCalendar(env, 'icloud-calendar') : calendarForRemoval(toolName);
     if (provider) void syncCalendar(provider, true);
   };
   const getState = () => ({ ...publicState(store.get(), integrationStatus(), agent.status), mode });
@@ -356,11 +370,47 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
       }
       if (path.startsWith('/api/timeagent/')) {
         if (!skillApi.requiresOperator || mode === 'demo') throw new RequestError('请连接本机 TimeSkill 个人工作台。', 404);
+        const localPersonal = mode === 'personal' && !external && isTrustedWorkbenchPeer(req);
+        if (localPersonal && method === 'POST' && path === '/api/timeagent/calendar-default') {
+          if (!canChooseCalendar) throw new RequestError('此服务由手动配置管理默认日历。', 409);
+          const {provider, defaultBinding, workspaceId} = await jsonBody(req, 1024);
+          if (workspaceId !== undefined && workspaceId !== store.get().workspaceId)
+            throw new RequestError('当前工作区已变化，请刷新后重新选择。',409);
+          if (!['local', 'icloud-calendar', 'google-calendar'].includes(provider)) throw new RequestError('请选择有效的日历来源。');
+          if (provider !== 'local' && (!defaultBinding || defaultBinding !== calendarBindings[provider]
+              || !integrationStatus().some(item => item.id === provider && item.configured))) {
+            throw new RequestError('日历连接已变化，请刷新应用连接后重新选择。', 409);
+          }
+          await onboardingIntegrations.rememberCalendarDefault({provider: provider.split('-')[0], revision: defaultBinding});
+          managed.reloadAfter(res);
+          return json(res, 200, {calendarDefault: {canChoose: true, provider}});
+        }
+        if (localPersonal && path === '/api/timeagent/external-planning' && method === 'POST')
+          return json(res, 200, await externalPlanning(store, env, call, await jsonBody(req, 8192), refreshAfterCalendarWrite));
+        if (localPersonal && path === '/api/timeagent/app-action' && method === 'POST')
+          return json(res, 200, await runAppAction(store, env, call, await jsonBody(req, 96 * 1024)));
+        if (localPersonal && method === 'GET') {
+          if (path === '/api/timeagent/overview') return json(res, 200, overviewFor(store.get()));
+          if (path === '/api/timeagent/approvals') return json(res, 200, workbenchApprovals(store.get(), integrationStatus()));
+          if (path === '/api/timeagent/integrations') {
+            const workspace = store.get();
+            const integrations = workbenchIntegrations(workspace, integrationStatus())
+              .map(item => ({ ...item, tools: workbenchAppTools(workspace,item,env),
+                ...(canChooseCalendar && item.configured && calendarBindings[item.id] && {defaultBinding: calendarBindings[item.id]}) }));
+            const googleCalendarConfigured = integrations.some(item => item.id === 'google-calendar' && item.configured);
+            const preferred = env.AGENT_DEFAULT_CALENDAR_PROVIDER;
+            const provider = preferred === 'local' || integrations.some(item => item.id === preferred && item.configured && ['icloud-calendar','google-calendar'].includes(item.id))
+              ? preferred : null;
+            return json(res, 200, {integrations, providers: managed ? await managed.describe(origin, {googleCalendarConfigured}) : [],
+              icloudSetup: Boolean(calendarSetup), managed: Boolean(managed), calendarDefault: {canChoose: canChooseCalendar, provider}});
+          }
+        }
         if (method === 'GET' && path === '/api/timeagent/state') {
           const workspace = store.get();
           return json(res, 200, {
             state: { ...readTimeAgent(workspace), workspaceId: workspace.workspaceId },
             mode: 'personal', connections: skillApi.connections(),
+            ...(localPersonal && url.searchParams.get('overview') === '1' && {overview: overviewFor(workspace)}),
           });
         }
         if (method === 'POST' && path === '/api/timeagent/tool') {
@@ -497,7 +547,7 @@ export function createApplication({ env = process.env, file = env.AGENT_DB_FILE 
     const calendars = configuredCalendars(env);
     if (Number.isFinite(syncMinutes) && syncMinutes >= 1 && calendars.length) {
       const syncConfigured = () => Promise.all(calendars.map(provider => syncCalendar(provider, true)));
-      server.once('listening', () => { void syncConfigured().catch(error => console.error('Calendar sync failed:', error.message)); });
+      if (syncOnStart) server.once('listening', () => { void syncConfigured().catch(error => console.error('Calendar sync failed:', error.message)); });
       schedule(syncConfigured, syncMinutes * 60000);
     }
   }

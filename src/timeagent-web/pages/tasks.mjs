@@ -101,7 +101,44 @@ export function tasksPage(state, ui) {
     </section>${scheduledBlocks(state)}</aside></div></div>`;
 }
 
+export function taskStepsForm(t) {
+  const steps = t.subtasks || [];
+  return `<section class="task-editor-steps" aria-labelledby="task-steps-title">
+    <header><h3 id="task-steps-title">子任务</h3>${action('split','编辑拆解','list','small',`data-id="${esc(t.id)}"`)}</header>
+    ${steps.map(step => `<label class="check-field"><input type="checkbox" name="sub-done" value="${esc(step.id)}" data-minutes="${Number(step.minutes)}" ${step.done ? 'checked' : ''}>
+      <span>${esc(step.title)}</span><small>${Number(step.minutes)} 分钟</small></label>`).join('')}
+    ${steps.length ? '<p class="hint">更改勾选时，预计用时和进度按各子任务的分钟数汇总。</p>' : ''}</section>`;
+}
+
+export function syncTaskTotals(form) {
+  const steps = [...form.querySelectorAll('[name="sub-done"]')];
+  const changed = steps.some(step => step.checked !== step.defaultChecked);
+  const total = steps.reduce((sum,step) => sum + Number(step.dataset.minutes),0);
+  const completed = steps.reduce((sum,step) => sum + (step.checked ? Number(step.dataset.minutes) : 0),0);
+  for (const [name,value] of [['estimateMinutes',total],['progress',total ? Math.floor(100 * completed / total) : 0]]) {
+    const input = form.elements.namedItem(name);
+    if (!input) continue;
+    if (changed) {
+      if (!input.readOnly) input.dataset.manualValue = input.value;
+      input.value = String(value);
+    } else if (input.readOnly) {
+      input.value = input.dataset.manualValue ?? input.defaultValue;
+      delete input.dataset.manualValue;
+    }
+    input.readOnly = changed;
+  }
+}
+
 export function taskForm(state, t) {
   const due = t?.dueAt || shift(state.today, 3) + 'T18:00';
-  return `<form data-form="task" data-id="${esc(t?.id || '')}">${field('任务名称', 'title', 'text', t?.title || '', 'required maxlength="180" autofocus')}${field('截止时间', 'dueAt', 'datetime-local', due, 'required')}<div class="form-grid">${field('预计用时（分钟）', 'estimateMinutes', 'number', t?.estimateMinutes || 90, 'required min="1" max="10080"')}${select('优先级', 'priority', priorities, t?.priority || 'medium')}</div>${t ? `${field('完成进度（%）', 'progress', 'number', t.progress, 'min="0" max="100" required')}<h3>子任务</h3>${(t.subtasks || []).map((s) => `<label class="check-field"><input type="checkbox" name="sub-done" value="${esc(s.id)}" ${s.done ? 'checked' : ''}>${esc(s.title)} · ${Number(s.minutes)} 分钟</label>`).join('')}<p class="hint">点击「编辑拆解」可调整子任务名称和预计用时。</p>` : ''}<div class="form-error" role="alert"></div><div class="form-actions">${t ? action('split', '编辑拆解', 'list', '', `data-id="${esc(t.id)}"`) : ''}<span></span>${action('cancel', '取消')}<button class="btn primary">保存任务</button></div></form>`;
+  return `<form data-form="task" data-id="${esc(t?.id || '')}">
+    ${field('任务名称','title','text',t?.title || '','required maxlength="180" autofocus')}
+    ${field('截止时间','dueAt','datetime-local',due,'required')}
+    <div class="form-grid task-editor-pair">
+      ${field('预计用时（分钟）','estimateMinutes','number',t?.estimateMinutes || 90,'required min="1" max="10080"')}
+      ${select('优先级','priority',priorities,t?.priority || 'medium')}
+    </div>
+    ${t ? field('完成进度（%）','progress','number',t.progress,'min="0" max="100" required') : ''}
+    ${t ? taskStepsForm(t) : ''}<div class="form-error" role="alert"></div>
+    <div class="form-actions">${action('cancel','取消')}<button type="submit" class="btn primary">保存任务</button></div></form>`;
 }

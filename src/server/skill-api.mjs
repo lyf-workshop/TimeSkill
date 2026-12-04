@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import Ajv from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { approvalResult, getDelegatedTools, stageApproval } from './agent.mjs';
+import { approvalResult, decideApproval, getDelegatedTools, stageApproval } from './agent.mjs';
 import { configuredCalendars, syncCalendarTool, syncGoogleCalendarTool } from './calendar-planning.mjs';
 import { callIntegration } from './integrations.mjs';
 import { icloudAccountId, icloudPreferenceTools, runIcloudPreference } from './icloud-preferences.mjs';
@@ -27,7 +27,9 @@ const openWorkbenchTool = {
   name: 'open_workbench',
   description: '仅在工作区所有者在一对一私聊中要求打开个人工作台或网页日历时使用。返回可直接登录此工作区的一次性私密链接。浏览器位置不确定时用 auto，明确用户与服务同机时才用 same-device。返回 preparing 时按 retryAfterSeconds 等待并用相同参数继续调用，取得 url 后交给本人。',
   schema: object({
-    page: { type: 'string', enum: ['home', 'calendar'], default: 'home' },
+    page: { type: 'string', enum: ['home', 'calendar', 'approvals', 'connections'], default: 'home', description: '待确认事项与应用连接在部署设备上打开，使用 same-device。' },
+    approvalId: { type:'string', pattern:'^[a-zA-Z0-9_-]{1,80}$', description:'打开本客户端发起的指定提案，配合 page=approvals。' },
+    provider: { type:'string', enum:['icloud-calendar','google-calendar','feishu','google-tasks','gmail','notion','github','mcp'], description:'应用连接详情，配合 page=connections。' },
     browserLocation: { type: 'string', enum: ['auto', 'same-device', 'remote'], default: 'auto' },
     loginMinutes: { ...listSize(maxWorkbenchLoginMinutes), default: 1, description: '一次性链接首次打开的有效分钟数。用户希望有更多时间打开时可延长。' },
   }),
@@ -38,6 +40,12 @@ const autoTools = [
     approvalId: { type: 'string', minLength: 1, maxLength: 80 },
   }, ['approvalId']) },
 ];
+const confirmIcloudTool = {
+  name: 'confirm_icloud_event_proposal', write: true,
+  description: '把提案的具体操作、日历、标题、起止时间展示给本人并询问。只有收到本人随后在聊天中的明确同意或拒绝，才能确认当前客户端提交的这一项普通 iCloud 日程提案。原始执行请求不代替这次答复。',
+  schema: object({ approvalId: { type: 'string', minLength: 1, maxLength: 80 },
+    decision: { type: 'string', enum: ['approve', 'reject'] } }, ['approvalId', 'decision']),
+};
 const localReads = [
   { name: 'get_agenda', description: '查询工作区日程、专注时间块和时区。', schema: object({
     startDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: '按用户时区的 YYYY-MM-DD，默认为今天。' }, days: listSize(14),
@@ -159,7 +167,7 @@ function outputDefinition(definition) {
   return { name: definition.name, description: definition.description, schema: definition.schema, write: Boolean(definition.write) };
 }
 
-export function createSkillApi(store, env, { call = callIntegration, syncCalendar, requireOperator = false, operatorSession, workbenchUrl, openWorkbenchLink } = {}) {
+export function createSkillApi(store, env, { call = callIntegration, syncCalendar, refreshAfterCalendarWrite, requireOperator = false, operatorSession, workbenchUrl, openWorkbenchLink } = {}) {
   const config = configFor(env, requireOperator);
   if (!config) return { enabled: false };
   const session = operatorSession ?? randomBytes(32).toString('base64url');
@@ -175,7 +183,7 @@ export function createSkillApi(store, env, { call = callIntegration, syncCalenda
     : calendars.length === 1 ? calendars[0] : undefined;
   const syncTools = syncCalendar && calendars.length ? [syncCalendarTool] : [];
   if (syncCalendar && calendars.some(provider => provider.id === 'google-calendar')) syncTools.push(syncGoogleCalendarTool);
-  const preferenceTools = calendars.some(provider => provider.id === 'icloud-calendar') ? icloudPreferenceTools : [];
+  const preferenceTools = calendars.some(provider => provider.id === 'icloud-calendar') ? [...icloudPreferenceTools, confirmIcloudTool] : [];
   const workbenchTools = requireOperator && openWorkbenchLink ? [openWorkbenchTool] : [];
   const definitions = new Map([...autoTools, ...workbenchTools, ...localReads, ...syncTools, ...preferenceTools, ...delegated, ...timeAgentDefinitions].map(definition => {
     const modernSchema = definition.schema.$schema?.includes('2020-12') || (definition.provider === 'mcp' && !definition.schema.$schema);
@@ -258,6 +266,7 @@ export function createSkillApi(store, env, { call = callIntegration, syncCalenda
     if (!canUse(client, definition, state)) throw new RequestError('此工具未授权或当前不可用。', 403);
     if (!definition.validate(args)) {
       if (name === 'icloud_calendar_update') throw new RequestError('请传入新起止时间和上次成功的 sourceApprovalId。其他日程请调用 icloud_calendar_list 查询原件，再使用其账户、日历、资源、UID 和 ETag。');
+      if (name === 'icloud_calendar_delete_event') throw new RequestError('请提供创建或改期成功的 sourceApprovalId，或从原日历查询取得 accountId、calendarId、resourceId、uid 和 etag。');
       throw new RequestError('工具参数与已声明的 JSON Schema 不符。');
     }
     if (requestId !== undefined && (typeof requestId !== 'string' || !requestIdPattern.test(requestId))) throw new RequestError('请求 ID 格式无效。');
@@ -273,6 +282,8 @@ export function createSkillApi(store, env, { call = callIntegration, syncCalenda
       result = await runIcloudPreference(definition.calendarPreference, args, { store, env, call, clientId: client.id, requestId });
     } else if (name === openWorkbenchTool.name) {
       const { page = 'home', browserLocation = 'auto' } = args;
+      if (args.approvalId && !state.approvals.some(item => item.id === args.approvalId && item.requestedBy === client.id))
+        throw new RequestError('未找到当前客户端提交的提案。',404);
       const link = await openWorkbenchLink({ ...args, page, browserLocation, clientId: client.id });
       // The URL grants a browser session. Keep it out of persistent history and replay data.
       if (link?.status !== 'preparing') {
@@ -290,6 +301,13 @@ export function createSkillApi(store, env, { call = callIntegration, syncCalenda
         throw new RequestError('此提案属于另一个 iCloud 账户。', 409);
       }
       result = approvalResult(item);
+    } else if (name === confirmIcloudTool.name) {
+      const changed = await decideApproval(store, args.approvalId, args.decision, env, call, {
+        clientId: client.id, requestId, allowed: (tool, workspace) =>
+          canUse(client, confirmIcloudTool, workspace) && canUse(client, definitions.get(tool), workspace),
+      });
+      if (changed) refreshAfterCalendarWrite?.(changed);
+      result = approvalResult(store.get().approvals.find(item => item.id === args.approvalId));
     } else if (definition.write) {
       result = await stageApproval(store, definition, args, env, { clientId: client.id, requestId, call });
     } else if (name === syncGoogleCalendarTool.name) {

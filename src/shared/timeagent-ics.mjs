@@ -32,7 +32,7 @@ function recurrence(component, start) {
   const rule = rules[0].getFirstValue();
   const repeat = rule.freq?.toLowerCase();
   const parts = rule.parts ?? {};
-  const weekday = ['SU','MO','TU','WE','TH','FR','SA'][new Date(epoch(start)).getUTCDay()];
+  const weekday = ['SU','MO','TU','WE','TH','FR','SA'][component.getFirstPropertyValue('dtstart').dayOfWeek() - 1];
   const sameWeekday = Object.keys(parts).length === 1 && repeat === 'weekly' && parts.BYDAY?.length === 1 && parts.BYDAY[0] === weekday;
   if (rules.length !== 1 || !['daily','weekly'].includes(repeat) || rule.interval !== 1 ||
       (Object.keys(parts).length && !sameWeekday)) invalid('此 ICS 重复规则超出范围，支持每天或每周同一天重复。');
@@ -49,7 +49,44 @@ function recurrence(component, start) {
   return {repeat,until};
 }
 
-export function importCalendar(state, text) {
+function reviewedCourseRows(events,items) {
+  const groups = new Map(), owners = new Map(), adopt = new Map(), replace = new Set();
+  const seriesUid = /^(pdf-[a-f0-9]{64})-(\d{1,2})@timeagent\.course$/;
+  for (const item of items) {
+    const uid = String(item.getFirstPropertyValue('uid'));
+    const match = seriesUid.exec(uid);
+    if (!match || item.getFirstPropertyValue('x-timeagent-type') !== 'course') invalid('请从课程核对页提交完整的 PDF 课程。');
+    const key = match[1], legacy = item.getFirstPropertyValue('x-timeagent-legacy-course');
+    if (legacy && (!/^course-[a-f0-9]{32}$/.test(legacy) || (owners.has(legacy) && owners.get(legacy) !== key))) {
+      invalid('无法区分旧课表中的两门课程，请先核对课程。',409);
+    }
+    if (legacy) owners.set(legacy,key);
+    if (!groups.has(key)) groups.set(key,{legacy, current:[], old:[], uids:[]});
+    const group = groups.get(key);
+    if (group.legacy !== legacy) invalid('同一课程关联了不同的旧记录。');
+    group.uids[Number(match[2])] = uid;
+  }
+  for (const event of events) {
+    const current = seriesUid.exec(event.uid || '')?.[1];
+    const old = /^course:(course-[a-f0-9]{32}):\d{4}-\d\d-\d\d@timeagent\.course$/.exec(event.uid || '')?.[1];
+    const group = groups.get(current || owners.get(old));
+    if (!group) continue;
+    if (event.readOnly) invalid('该课程由原始日历管理。',409);
+    if (current) group.current.push(event);
+    else group.old.push(event);
+  }
+  for (const group of groups.values()) {
+    // Once a source row owns a series it cannot adopt further unrelated legacy rows.
+    const previous = group.current.length ? group.current : group.old.sort((a,b) => a.start.localeCompare(b.start));
+    for (const [index,event] of previous.entries()) {
+      replace.add(event.id);
+      if (!group.current.length && group.uids[index]) adopt.set(group.uids[index],event);
+    }
+  }
+  return {adopt,replace};
+}
+
+export function importCalendar(state, text, replacePdfCourses = false) {
   let calendar, items;
   try {
     calendar = new ICAL.Component(ICAL.parse(text));
@@ -57,6 +94,8 @@ export function importCalendar(state, text) {
     items = calendar.getAllSubcomponents('vevent');
     if (!items.length || items.length > 500) invalid('ICS 文件应包含 1 至 500 条日程。');
   } catch (error) { invalid(error.status ? error.message : '无法解析 ICS 日历。'); }
+  if (replacePdfCourses && calendar.getFirstPropertyValue('x-timeagent-course-review') !== '2') invalid('请从课程核对页提交完整的 PDF 课程。');
+  const reviewed = replacePdfCourses ? reviewedCourseRows(state.events,items) : null;
   const byUid = new Map(state.events.map(e => [e.uid || e.id + '@timeagent.local',e]));
   const focusByUid = new Map(state.blocks.map(b => [b.id + '@timeagent.local',b]));
   const categories = state.categories || [];
@@ -82,7 +121,7 @@ export function importCalendar(state, text) {
       addMinutes(start, duration.toSeconds()/60) : allDay ? addMinutes(start,1440) : null;
     if (!end) invalid('定时日程需要结束时间或持续时长。');
     const rawType = String(item.getFirstPropertyValue('x-timeagent-type') ?? '').toLowerCase();
-    const stored = byUid.get(uid);
+    const stored = byUid.get(uid) || reviewed?.adopt.get(uid);
     const categoryRef = item.getFirstPropertyValue('x-timeagent-category-id');
     const names = item.getAllProperties('categories').flatMap(property => property.getValues()).map(String);
     const available = category => category && (!category.archived || category.id === stored?.categoryId);
@@ -93,6 +132,7 @@ export function importCalendar(state, text) {
     const location = String(item.getFirstPropertyValue('location') ?? '');
     if (location.length > 240) invalid('ICS 地点最长为 240 字。');
     const event = normalizeEvent({ id:stored?.id ?? identifier('event'), title, start, end, allDay,
+      transparent: String(item.getFirstPropertyValue('transp')).toUpperCase() === 'TRANSPARENT',
       type:eventTypes.includes(rawType) ? rawType : 'personal', location, fixed:String(item.getFirstPropertyValue('x-timeagent-fixed')).toLowerCase() !== 'false',
       uid, ...(categoryId && {categoryId}), ...(stored?.sourceKey && {sourceKey:stored.sourceKey}), ...recurrence(item,start) });
     const block = focusByUid.get(uid);
@@ -101,7 +141,7 @@ export function importCalendar(state, text) {
           block.end === event.end && !event.allDay && event.repeat === 'none' && !event.location && !event.fixed) unchanged++;
       else invalid('此专注时段属于任务排程，请在任务中修改后重新规划。',409);
     } else if (stored) {
-      if (JSON.stringify(normalizeEvent({...stored,uid})) === JSON.stringify(event)) unchanged++;
+      if (!reviewed?.adopt.has(uid) && JSON.stringify(normalizeEvent({...stored,uid})) === JSON.stringify(event)) unchanged++;
       else {
         if (stored.readOnly) invalid('该日程由原始日历或课表管理。',409);
         state.events[state.events.findIndex(e => e.id === stored.id)] = event;
@@ -109,7 +149,10 @@ export function importCalendar(state, text) {
       }
     } else { state.events.push(event); created++; }
   }
-  return {count:items.length,created,updated,unchanged,...(unmatched.size && {unmatchedCategories:[...unmatched]})};
+  const before = state.events.length;
+  if (reviewed) state.events = state.events.filter(event => !reviewed.replace.has(event.id) || seen.has(event.uid));
+  const removed = before - state.events.length;
+  return {count:items.length,created,updated,unchanged,...(removed && {removed}),...(unmatched.size && {unmatchedCategories:[...unmatched]})};
 }
 
 function calendarTime(value, allDay) {
@@ -130,6 +173,7 @@ export function exportCalendar(state, now) {
     event.addPropertyWithValue('summary',entry.title);
     event.addPropertyWithValue('dtstart',calendarTime(entry.start,entry.allDay));
     event.addPropertyWithValue('dtend',calendarTime(entry.end,entry.allDay));
+    if (entry.transparent) event.addPropertyWithValue('transp','TRANSPARENT');
     if (entry.location) event.addPropertyWithValue('location',entry.location);
     event.addPropertyWithValue('x-timeagent-type',entry.type);
     const category = entry.categoryId && state.categories?.find(c => c.id === entry.categoryId);

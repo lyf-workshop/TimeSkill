@@ -72,10 +72,16 @@ export function createWorkbenchLinks({ getLocalOrigin, publicOrigin, workspaceId
   }
 
   return {
-    async open({ page = 'home', browserLocation = 'auto', loginMinutes = 1 } = {}) {
+    async open({ page = 'home', browserLocation = 'auto', loginMinutes = 1, approvalId, provider } = {}) {
       if (stop.signal.aborted) throw new RequestError('个人服务正在重启，请重新打开工作台。', 503);
-      if (!['home', 'calendar'].includes(page) || !['auto', 'same-device', 'remote'].includes(browserLocation))
+      if (!['home', 'calendar', 'approvals', 'connections'].includes(page) || !['auto', 'same-device', 'remote'].includes(browserLocation))
         throw new RequestError('无法识别工作台页面或浏览器位置。');
+      const management = page === 'approvals' || page === 'connections';
+      if (management && browserLocation !== 'same-device')
+        throw new RequestError('应用连接和待确认事项需要在部署设备上打开。请使用该设备的个人工作台。');
+      if (approvalId !== undefined && (page !== 'approvals' || typeof approvalId !== 'string' || !/^[\w-]{1,80}$/.test(approvalId)) ||
+          provider !== undefined && (page !== 'connections' || typeof provider !== 'string' || !/^[a-z][a-z-]{0,39}$/.test(provider)))
+        throw new RequestError('工作台详情与目标页面不匹配。');
       if (!Number.isInteger(loginMinutes) || loginMinutes < 1 || loginMinutes > maxWorkbenchLoginMinutes)
         throw new RequestError(`登录链接有效期须为 1 至 ${maxWorkbenchLoginMinutes} 分钟的整数。`);
       const ticketLifetime = loginMinutes * 60_000;
@@ -84,6 +90,7 @@ export function createWorkbenchLinks({ getLocalOrigin, publicOrigin, workspaceId
         const url = new URL('/', local ? getLocalOrigin() : publicOrigin);
         const expiresAt = Date.now() + ticketLifetime;
         url.hash = (page === 'calendar' ? 'open-calendar=' : 'open-workbench=') + issueTicket({expiresAt});
+        if (management) url.hash += '&view=' + page + (approvalId || provider ? '/' + (approvalId || provider) : '');
         return { url: url.href, workspaceId, access: local ? 'local' : 'hosted',
           linkExpiresAt: new Date(expiresAt).toISOString() };
       }

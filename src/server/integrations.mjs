@@ -155,7 +155,7 @@ export function getIntegrations(env = process.env) {
   return [...status, getIcloudCalendarStatus(env), getMcpIntegration(env)];
 }
 
-function validateArgs(args, schema) {
+export function validateIntegrationArgs(args, schema) {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("工具参数必须是对象。");
   for (const name of schema.required) {
     if (!Object.hasOwn(args, name)) throw new Error(`缺少参数 ${name}。`);
@@ -304,7 +304,7 @@ export async function callIntegration(name, args, { env = process.env, fetch = g
   if (typeof name === "string" && name.startsWith("mcp_")) return callMcpTool(name, args, { env, fetch });
   const action = actionByName.get(name);
   if (!action) throw new Error("未知的外部工具。");
-  validateArgs(args, action.definition.schema);
+  validateIntegrationArgs(args, action.definition.schema);
   if (name === "notion_create_page" && !env.NOTION_PARENT_PAGE_ID?.trim()) {
     throw new Error("请先设置 NOTION_PARENT_PAGE_ID 并向 Notion 集成共享该页面。");
   }
@@ -435,7 +435,7 @@ function sameFocusEvent(event, expected) {
 
 export async function publishGoogleFocusBlock(args, { env = process.env, fetch = globalThis.fetch } = {}) {
   const { reminderMinutes, ...strings } = args ?? {};
-  validateArgs(strings, { properties: { ...focusProperties, ...optionalEventText }, required: Object.keys(focusProperties) });
+  validateIntegrationArgs(strings, { properties: { ...focusProperties, ...optionalEventText }, required: Object.keys(focusProperties) });
   if (reminderMinutes != null && (!Number.isInteger(reminderMinutes) || reminderMinutes < 0 || reminderMinutes > 10080)) throw new Error('提醒分钟数无效。');
   const { calendarId, eventId, title, workspaceId, taskId, blockId } = args;
   if (!/^[a-v0-9]{5,1024}$/.test(eventId)) throw new Error("Google 日历事件 ID 需为 5 至 1024 个小写 base32hex 字符。");
@@ -583,13 +583,18 @@ function normalizeMailBody(value) {
   return value.replace(/\r\n|\r/g, "\n").replace(/\n$/, "");
 }
 
-async function sendDraft(args, client) {
+export function verifiedDraftRecipient(args, reviewed) {
   const expectedTo = recipients(args.expectedTo);
-  const { data: reviewed } = await getDraft(args, client);
-  if (reviewed.to.toLowerCase() !== expectedTo.toLowerCase() || reviewed.subject !== args.expectedSubject
+  if (reviewed?.id !== args.draftId || reviewed.to.toLowerCase() !== expectedTo.toLowerCase() || reviewed.subject !== args.expectedSubject
     || normalizeMailBody(reviewed.body) !== normalizeMailBody(args.expectedBody)) {
     throw new Error("草稿须与已确认的收件人、主题及纯文本正文一致。请在 Gmail 中核对后重试。");
   }
+  return expectedTo;
+}
+
+async function sendDraft(args, client) {
+  const { data: reviewed } = await getDraft(args, client);
+  const expectedTo = verifiedDraftRecipient(args, reviewed);
   const raw = mimeDraft(expectedTo, args.expectedSubject, args.expectedBody);
   const sent = await client.request(endpoint(GOOGLE_ORIGINS.gmail, `${gmailPath}/drafts/send`), {
     method: "POST", body: { id: args.draftId, message: { raw } },
@@ -673,6 +678,7 @@ function feishuTask(task) {
     title: task.summary,
     description: task.description,
     due: due && Number.isFinite(due.getTime()) ? due.toISOString() : undefined,
+    ...(task.due?.is_all_day === true && { dueDateOnly: true }),
     completed: Boolean(Number(task.completed_at)),
     url: task.url,
   };
@@ -780,12 +786,14 @@ const undoActions = {
   },
 };
 
+const icloudUndoTools = new Set(["icloud_calendar_delete", "icloud_calendar_delete_event", "icloud_calendar_restore_event"]);
+
 export function integrationUndoProvider(name) {
-  return name === "icloud_calendar_delete" ? "icloud-calendar" : Object.hasOwn(undoActions, name) ? undoActions[name].provider : undefined;
+  return icloudUndoTools.has(name) ? "icloud-calendar" : Object.hasOwn(undoActions, name) ? undoActions[name].provider : undefined;
 }
 
 export async function callIntegrationUndo({ name, args }, { env = process.env, fetch = globalThis.fetch } = {}) {
-  if (name === "icloud_calendar_delete") return callIcloudCalendar(name, args, { env, fetch });
+  if (icloudUndoTools.has(name)) return callIcloudCalendar(name, args, { env, fetch });
   if (!Object.hasOwn(undoActions, name)) throw new Error("该外部操作没有可用的撤销动作。");
   const action = undoActions[name];
   await action.run(args, await makeClient(action.provider, env, fetch));

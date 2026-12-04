@@ -103,6 +103,35 @@ test('ICS roundtrip preserves Unicode, all-day and recurrence bounds, ignores id
   assert.equal(call(projected,'import_ics',{text:file}).result.unchanged,2);
 });
 
+test('transparent ICS stays visible and portable without affecting conflict, free-time or planning decisions', () => {
+  const text = ['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:free-occasion','SUMMARY:纪念日',
+    'DTSTART;VALUE=DATE:20261130','DTEND;VALUE=DATE:20261201','TRANSP:TRANSPARENT','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const initial = call(fixtures(),'import_ics',{text}).state;
+  const bounds = {start:at('08:00'),end:at('22:00')};
+  assert.equal(call(initial,'list_events',bounds).result.events[0].title,'纪念日');
+  assert.deepEqual(call(initial,'check_conflicts',bounds).result.events,[]);
+  assert.equal(call(initial,'find_free_time',bounds).result.slots[0].minutes,840);
+  const meeting = call(initial,'create_event',{title:'正常会议',start:at('14:00'),end:at('15:00')}).state;
+  assert.deepEqual(call(meeting,'check_conflicts',bounds).result.conflicts,[]);
+  assert.match(call(meeting,'export_ics').result.text,/TRANSP:TRANSPARENT/);
+  assert.equal(call(call(meeting,'update_event',{id:initial.events[0].id,title:'纪念日更名'}).state,
+    'check_conflicts',bounds).result.events.length,1);
+});
+
+test('UTC weekly BYDAY uses the source weekday and conflicts are clipped at both ends of the query', () => {
+  const text = ['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:weekly','SUMMARY:周会',
+    'DTSTART:20320411T203000Z','DTEND:20320411T213000Z','RRULE:FREQ=WEEKLY;COUNT=3;BYDAY=SU','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const imported = call(fixtures(),'import_ics',{text}).state;
+  assert.deepEqual(call(imported,'list_events',{start:'2032-04-01',end:'2032-05-01'}).result.events.map(event => event.start),
+    ['2032-04-12T04:30','2032-04-19T04:30','2032-04-26T04:30']);
+  const first = call(imported,'create_event',{title:'跨周甲',start:'2026-11-29T23:00',end:at('09:00')}).state;
+  const both = call(first,'create_event',{title:'跨周乙',start:'2026-11-29T23:30',end:at('10:00')}).state;
+  const bounds = {start:at('00:00'),end:at('07:00')};
+  const [overlap] = call(both,'check_conflicts',bounds).result.conflicts;
+  assert.equal(overlap.start,bounds.start);
+  assert.equal(overlap.end,bounds.end);
+});
+
 test('all six fixtures invoke real tools; changed parameters affect writes, availability and risk', (t) => {
   t.mock.timers.enable({apis:['Date'], now:Date.parse(today + 'T00:00:00Z')});
   for (const day of [today,'2026-12-05','2026-12-06']) {

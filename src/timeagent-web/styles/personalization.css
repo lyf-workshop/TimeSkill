@@ -54,6 +54,14 @@
 .custom-palette { display: flex; flex-wrap: wrap; gap: 6px; }
 .custom-palette label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; border: 1px solid var(--line); padding: 4px 8px; border-radius: 7px; font-size: 12px; }
 .custom-palette label:has(:checked) { color: var(--accent); background: var(--tint); border-color: var(--accent); }
+.custom-palette label:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) {
+  .custom-palette label:hover { border-color: var(--control-edge); }
+  :is(.custom-run-list,.custom-archived,.custom-step) > summary:hover { color: var(--accent); }
+}
+@media (pointer: coarse) {
+  .custom-palette label, .custom-archived summary, .custom-step summary { min-height: 44px; }
+}
 .custom-palette input { accent-color: var(--accent); margin: 0; }
 .custom-editor .form-grid { gap: 10px; }
 .custom-step { border: 1px solid var(--line); border-radius: 9px; margin: 8px 0; }

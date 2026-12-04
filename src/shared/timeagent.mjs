@@ -64,12 +64,38 @@ function removeFutureBlocks(state,id,now) {
   state.blocks=state.blocks.filter(b => b.taskId !== id || b.end <= boundary);
 }
 
-function writeRecord(state,collection,args,update,now) {
+const editDefaults = {location:'',type:'personal',fixed:true,repeat:'none',until:null,categoryId:null,allDay:false,priority:'medium',progress:0};
+
+export function editFieldValue(record, field) {
+  return record[field] ?? editDefaults[field] ?? null;
+}
+
+function stepTotals(steps) {
+  const estimateMinutes = steps.reduce((sum,s) => sum + s.minutes,0);
+  if (estimateMinutes > 10080) invalid('子任务总时长最多 10080 分钟。');
+  const completed = steps.reduce((sum,s) => sum + (s.done ? s.minutes : 0),0);
+  return {estimateMinutes,progress:Math.floor(100 * completed / estimateMinutes)};
+}
+
+function writeRecord(state,collection,input,update,now) {
+  const {expected,completedSteps,...fields} = input;
+  let args = fields;
   const events = collection === 'events';
   const entity = events ? 'event' : 'task';
   const list = state[collection];
   const original = update ? findById(list,args.id,events ? '原日程或重复系列' : '任务') : null;
   if (original?.readOnly) invalid('该记录由原始工作区管理。',409);
+  if (expected && Object.keys(expected).some(key => editFieldValue(original,key) !== expected[key] &&
+      editFieldValue(original,key) !== args[key])) invalid('编辑冲突：记录已有其他修改，请核对。',409);
+  if (completedSteps) {
+    const changes = new Map(completedSteps.map(step => [step.id,step.done]));
+    const steps = original.subtasks || [];
+    if (changes.size !== completedSteps.length) invalid('子任务标识不能重复。');
+    if (completedSteps.some(step => !steps.some(current => current.id === step.id)))
+      invalid('子任务拆解已有变更，请核对最新的子任务后重试。',409);
+    const subtasks = steps.map(step => changes.has(step.id) ? {...step,done:changes.get(step.id)} : step);
+    args = {...args,subtasks,...stepTotals(subtasks)};
+  }
   if (events) {
     const category = checkCategory(state,args.categoryId,original?.categoryId);
     if (!update && !args.end) {
@@ -102,17 +128,13 @@ function saveSubtasks(state,args,now) {
     return {id:s.id || previous.get(s.title)?.id || identifier('step'),title:s.title.trim(),minutes:s.minutes,done:s.done ?? false};
   });
   if (new Set(steps.map(s => s.id)).size !== steps.length) invalid('子任务标识不能重复。');
-  const estimateMinutes = steps.reduce((sum,s) => sum + s.minutes,0);
-  if (estimateMinutes > 10080) invalid('子任务总时长最多 10080 分钟。');
-  const completed = steps.reduce((sum,s) => sum + (s.done ? s.minutes : 0),0);
-  const progress = completed === estimateMinutes ? 100 : Math.floor(100 * completed / estimateMinutes);
-  const saved = {...task,subtasks:steps,estimateMinutes,progress};
+  const saved = {...task,subtasks:steps,...stepTotals(steps)};
   state.tasks[state.tasks.indexOf(task)] = saved;
-  if (progress === 100) removeFutureBlocks(state,task.id,now);
+  if (saved.progress === 100) removeFutureBlocks(state,task.id,now);
   return {task:saved};
 }
 
-function undo(state,id) {
+function undo(state,id,now) {
   const entry = findById(state.history,id,'操作记录');
   if (!entry.undoable || !entry.diff.length) invalid('该记录无法撤销。',409);
   for (const {collection,id,before,after} of entry.diff) {
@@ -130,6 +152,17 @@ function undo(state,id) {
   for (const {collection,id,before} of entry.diff) {
     state[collection] = state[collection].filter(row => row.id !== id);
     if (before) state[collection].push(before);
+  }
+  const clock = wall(Date.parse(now) + 480 * MINUTE);
+  for (const {collection,before:block} of entry.diff) {
+    if (collection !== 'blocks' || !block || block.end <= clock) continue;
+    const task = state.tasks.find(t => t.id === block.taskId);
+    const step = block.subtaskId && task?.subtasks?.find(s => s.id === block.subtaskId);
+    const start = block.start > clock ? block.start : clock;
+    const bounds = {start,end:block.end};
+    if (!task || task.progress === 100 || block.end > task.dueAt || block.subtaskId && (!step || step.done) ||
+        weeklyRuleWindows(state,bounds).length || listEvents(state,bounds).some(item => item.id !== block.id && !item.transparent))
+      invalid('原学习时段与当前任务、留空规则或日历安排冲突，无法撤销。',409);
   }
   for (const change of entry.diff) {
     if (change.collection === 'shortcuts' && !change.before && state.shortcutRuns.some(run => run.shortcutId === change.id))
@@ -182,7 +215,7 @@ function perform(state,name,args,now) {
       state.blocks = plan.blocks;
       return plan;
     }
-    case 'import_ics': return importCalendar(state,args.text);
+    case 'import_ics': return importCalendar(state,args.text,args.replacePdfCourses);
     case 'export_ics': return exportCalendar(state,now);
     case 'list_categories': return {categories:state.categories};
     case 'create_category': return saveCategory(state,args,false);
@@ -190,7 +223,7 @@ function perform(state,name,args,now) {
     case 'list_shortcuts': return {shortcuts:state.shortcuts,templates:structuredClone(shortcutTemplates),runs:state.shortcutRuns};
     case 'save_shortcut': return saveShortcut(state,args);
     case 'run_shortcut': return runShortcut(state,args,(tool,input) => perform(state,tool,input,now));
-    case 'undo_action': return undo(state,args.id);
+    case 'undo_action': return undo(state,args.id,now);
     case 'list_audit': return {entries:state.history.slice(0,args.limit ?? 30)};
   }
 }

@@ -1,8 +1,86 @@
+.daybook-lead {
+  display: grid;
+  grid-template-columns: minmax(0,1.94fr) minmax(270px,1fr);
+  gap: clamp(14px,1.4vw,22px);
+  margin-bottom: clamp(14px,1.4vw,22px);
+}
+.daybook-lead .daybook-landscape {
+  --focus-ring: #1a4e3f;
+  --focus-gap: #f0f7ec;
+  border: 1px solid #bfd2cf;
+  border-radius: 17px;
+  background: #daebe5;
+  color: #163932;
+  min-width: 0;
+  min-height: clamp(216px,17vw,275px);
+  margin: 0;
+  padding: clamp(20px,2.1vw,35px);
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  justify-content: center;
+  align-items: flex-start;
+}
+.daybook-lead .daybook-landscape::before {
+  background: linear-gradient(90deg, rgb(239 246 236 / 82%), rgb(235 246 236 / 54%) 37%, transparent 72%), url('../art/daybook-landscape.webp') center / cover;
+  mask-image: none;
+}
+.daybook-greeting { min-width: 0; max-width: 100%; }
+.daybook-greeting .welcome-date { gap: 8px; margin: 0 0 10px; color: #315c55; font-size: 13px; font-weight: 620; letter-spacing: .025em; }
+.daybook-greeting .welcome-date i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.daybook-greeting h1 { font-size: clamp(36px,3.5vw,58px); font-weight: 710; line-height: 1.12; letter-spacing: -.055em; }
+.daybook-greeting [data-next-arrangement] { margin-top: 12px; }
+.daybook-greeting .next-arrangement, .daybook-no-event {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; margin: 0;
+  color: #284c45; background: transparent; font-size: 13px; font-weight: 550; text-align: left;
+}
+.daybook-greeting .next-arrangement { min-height: 32px; max-width: min(40ch,100%); margin: -4px 0; padding: 3px 5px; margin-inline-start: -5px; border-radius: 6px; }
+.daybook-greeting .next-arrangement span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daybook-landscape .head-actions .btn { min-height: 36px; padding: 6px 12px; font-size: 12px; }
+.daybook-landscape .head-actions .btn.primary { background: #20574b; color: white; border-color: #20574b; }
+.daybook-landscape .head-actions .btn:not(.primary) { background: rgb(255 255 255 / 85%); border-color: #b7cec4; color: #244c41; }
+.daybook-weather { min-width: 0; }
+.weather-fallback { height: 100%; padding: 22px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
+.weather-fallback p { margin: 10px 0; }
+[data-theme='dark'] .daybook-lead .daybook-landscape { --focus-ring: #b9f4d1; --focus-gap: #203e33; border-color: #405a56; background: #253f3c; color: #f0f8f2; }
+[data-theme='dark'] .daybook-lead .daybook-landscape::before { filter: none; background-image: linear-gradient(90deg, rgb(18 42 41 / 95%),rgb(23 49 46 / 78%) 42%,rgb(19 45 46 / 24%)), url('../art/daybook-landscape.webp'); }
+[data-theme='dark'] .daybook-greeting :is(.welcome-date,.next-arrangement,.daybook-no-event) { color: #dfede4; }
+[data-theme='dark'] .daybook-landscape .head-actions .btn.primary { color: #102f27; background: #a8dac1; border-color: #a8dac1; }
+[data-theme='dark'] .daybook-landscape .head-actions .btn:not(.primary) { color: #e4f1e9; background: #28483e; border-color: #709184; }
+@media (hover:hover) {
+  .daybook-greeting .next-arrangement:hover { background: rgb(114 149 132 / 16%); text-decoration: underline; text-underline-offset: 3px; }
+  .daybook-landscape .head-actions .btn.primary:hover { background: #164339; border-color: #164339; }
+  .daybook-landscape .head-actions .btn:not(.primary):hover { background: #fff; border-color: #799889; }
+  [data-theme='dark'] .daybook-landscape .head-actions .btn.primary:hover { background: #c3e7d5; border-color: #c3e7d5; }
+  [data-theme='dark'] .daybook-landscape .head-actions .btn:not(.primary):hover { background: #32594b; border-color: #a2baab; }
+}
+.daybook-greeting .next-arrangement:active { background: rgb(114 149 132 / 27%); }
+.daybook-landscape .head-actions .btn:active { box-shadow: inset 0 0 0 2px rgb(10 45 28 / 22%); }
+.daybook-signals {
+  display: grid; grid-template-columns: 1.15fr 1fr 1fr; align-items: stretch;
+  margin-bottom: var(--dash-gap); padding: 10px 0; border: 1px solid var(--dash-edge); border-radius: 14px;
+  background: var(--dash-paper);
+}
+.daybook-signals > * { min-width: 0; }
+.daybook-signals > :not(:first-child) { border-inline-start: 1px solid var(--dash-rule); }
+.daybook-signal {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; grid-template-rows: auto auto; align-content: center; align-items: center;
+  gap: 2px 12px; width: 100%; min-height: 46px; text-align: left; padding: 3px clamp(12px,1.7vw,27px);
+  color: var(--dash-ink); border: 0; background: transparent; font-variant-numeric: tabular-nums;
+}
+.signal-icon { grid-column: 1; grid-row: 1/3; display: grid; place-items: center; width: 37px; height: 37px; border-radius: 12px; background: var(--green-bg); color: var(--green-fg); }
+.task-signal .signal-icon { background: var(--purple-bg); color: var(--purple-fg); }
+.conflict-signal .signal-icon { background: var(--blue-bg); color: var(--blue-fg); }
+.conflict-signal.has-conflict .signal-icon { background: var(--ochre-bg); color: var(--ochre-fg); }
+.signal-title { grid-column: 2; color: var(--dash-muted); font-size: 12px; }
+.daybook-signal strong { grid-column: 2; font-size: clamp(14px,1.1vw,18px); line-height: 1.45; }
+.signal-arrow { display: inline-flex; grid-column: 3; grid-row: 1/3; color: var(--dash-muted); }
+.daybook-signal:focus-visible strong { color: var(--dash-accent); }
 .ta-dashboard {
   --dash-paper: var(--paper, #fff);
   --dash-ink: #14263f;
   --dash-muted: #586a82;
-  --dash-edge: #d4deea;
+  --dash-edge: #d7e1e3;
   --dash-rule: #e3e9f1;
   --dash-soft: #f5f8fc;
   --dash-accent: #2453be;
@@ -11,6 +89,32 @@
   --dash-pad: clamp(16px, 1.6vw, 25px);
   container-type: inline-size;
   color: var(--dash-ink);
+}
+.dash-review-notice {
+  display: flex; align-items: center; gap: 13px; min-height: 58px; margin-bottom: var(--dash-gap);
+  padding: 12px var(--dash-pad); border-radius: 12px; border: 1px solid var(--dash-edge);
+  background: var(--dash-highlight); color: var(--dash-accent);
+}
+.dash-review-notice span { display: grid; flex: 1; }
+.dash-review-notice strong { font-size: 15px; }
+.dash-review-notice small { font-size: 12px; color: var(--dash-muted); }
+.start-panel { padding: clamp(18px,2vw,32px); }
+.start-panel h2 { font-size: 22px; }
+.start-panel header p, .start-choice > span:not(.start-icon) { font-size: 14px; color: var(--dash-muted); }
+.start-panel header p { margin-top: 5px; }
+.start-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin: 20px 0 17px; }
+.start-choice {
+  display: grid; align-content: start; gap: 7px; text-align: left; color: var(--dash-ink);
+  border: 1px solid var(--dash-edge); border-radius: 12px; background: var(--dash-soft); padding: 19px;
+}
+.start-choice:hover { border-color: var(--dash-accent); background: var(--dash-highlight); }
+.start-choice strong { font-size: 17px; }
+.start-choice b, .start-icon { display: inline-flex; align-items: center; gap: 6px; color: var(--dash-accent); }
+.start-choice b { font-size: 13px; margin-top: 5px; }
+.start-icon { margin-bottom: 2px; }
+@container (max-width: 520px) {
+  .start-choices { grid-template-columns: minmax(0,1fr); gap: 10px; margin-block: 14px; }
+  .start-choice { padding: 14px; }
 }
 [data-theme='dark'] .ta-dashboard {
   --dash-paper: #182433;
@@ -38,47 +142,13 @@
   gap: var(--dash-gap);
 }
 .dash-column { min-width: 0; display: grid; align-content: start; gap: var(--dash-gap); }
-.ta-dashboard .dash-stats {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  margin-bottom: var(--dash-gap);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--dash-gap);
-}
-.dash-panel, .dash-metric {
+.dash-panel {
   border: 1px solid var(--dash-edge);
   background: var(--dash-paper);
   border-radius: 12px;
   box-shadow: 0 2px 5px rgb(21 46 83 / 3%);
 }
-.dash-metric {
-  text-align: left;
-  display: grid;
-  justify-items: start;
-  align-content: center;
-  position: relative;
-  padding: 14px var(--dash-pad) 15px;
-  gap: 5px;
-  min-width: 0;
-  color: var(--dash-ink);
-  transition: border-color .18s, background-color .18s;
-}
-.dash-metric:hover { border-color: var(--mark); background: var(--dash-soft); }
-.dash-metric-icon, .dash-metric-arrow, .dash-call-state { display: inline-grid; place-items: center; }
-.dash-metric-icon { color: var(--label); }
-.dash-metric-label {
-  display: inline-flex; align-items: center; gap: 7px;
-  color: var(--dash-muted); font-size: 13px; font-weight: 600;
-}
-.dash-metric > strong {
-  font: 650 clamp(29px, 2.4vw, 39px)/1.12 Inter, 'Segoe UI', sans-serif;
-  letter-spacing: -.055em;
-  font-variant-numeric: tabular-nums;
-}
-.dash-metric-arrow { position: absolute; right: var(--dash-pad); top: 17px; color: var(--dash-muted); }
-.dash-metric:hover .dash-metric-arrow, .dash-metric:focus-visible .dash-metric-arrow { color: var(--dash-accent); }
+.dash-call-state { display: inline-grid; place-items: center; }
 .dash-play {
   isolation: isolate;
   position: relative;
@@ -129,7 +199,7 @@
 .dash-head h2 svg { color: var(--dash-accent); }
 .dash-link, .dash-week-range { display: inline-flex; align-items: center; flex: none; gap: 4px; color: var(--dash-muted); font-size: 12px; }
 .dash-link { color: var(--dash-accent); font-weight: 580; }
-.dash-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dash-head .dash-link { min-height: 32px; margin: -5px -6px -5px 0; padding-inline: 6px; border-radius: 6px; }
 .dash-link:hover, .dash-evidence:hover, .dash-add:hover { color: var(--dash-accent); }
 .dash-week-range, .dash-time, .dash-day, .dash-call time { font-variant-numeric: tabular-nums; }
 .dash-agenda-list, .dash-task-list, .dash-call-list { margin: 0; list-style: none; padding: 0 var(--dash-pad); }
@@ -142,7 +212,6 @@
   border-radius: 6px;
   color: var(--dash-ink);
 }
-.dash-agenda-row:hover, .dash-task-row:hover, .dash-call:hover { background: var(--dash-soft); }
 .dash-agenda-row {
   display: grid;
   grid-template-columns: 47px 11px minmax(0,1fr) auto 13px;
@@ -194,10 +263,8 @@
   border-top: 1px solid var(--dash-rule); width: 100%; padding: 11px var(--dash-pad);
   border-radius: 0 0 12px 12px; font-weight: 600; color: var(--dash-accent);
 }
-.dash-add:hover { background: var(--dash-highlight); }
 .dash-week-grid { padding: 12px clamp(12px,1.2vw,20px) 0; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; }
 .dash-day { border-radius: 6px; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
-.dash-day:hover { background: var(--dash-soft); }
 .dash-day.is-today { background: var(--dash-highlight); color: var(--dash-accent); }
 .dash-weekday { font-size: 11px; color: var(--dash-muted); }
 .dash-day strong { display: grid; place-items: center; width: 24px; height: 24px; font-size: 14px; line-height: 1; }
@@ -229,7 +296,6 @@
 .dash-call strong, .dash-call small { overflow-wrap: anywhere; min-width: 0; }
 .dash-call small { max-width: 36%; }
 .dash-sample-call { width: 100%; padding: 15px clamp(14px,1.5vw,24px); display: flex; gap: 11px; align-items: center; text-align: left; border-radius: 0 0 15px 15px; }
-.dash-sample-call:hover { background: var(--dash-soft); }
 .dash-sample-call .dash-call-state { flex: 0 0 21px; }
 .dash-sample-call > svg { color: var(--dash-muted); }
 .dash-sample-body { display: grid; gap: 3px; min-width: 0; flex: 1; }
@@ -256,6 +322,13 @@
   .dash-agenda-row { gap: 8px; }
 }
 @container (max-width: 680px) {
+  .daybook-signals { grid-template-columns: 1.13fr 1fr 1fr; padding-block: 8px; }
+  .daybook-signal { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 5px; row-gap: 4px; padding-inline: 11px; height: 100%; }
+  .daybook-signal .signal-icon { width: 16px; height: 16px; border-radius: 4px; background: transparent; }
+  .daybook-signal .signal-icon svg { width: 14px; height: 14px; }
+  .daybook-signal strong { flex: 0 0 100%; font-size: 13px; }
+  .daybook-signal .signal-title { font-size: 11px; }
+  .signal-arrow { display: none; }
   .dash-columns { grid-template-columns: minmax(0,1fr); reading-flow: grid-rows; }
   .dash-play { min-height: 70px; }
   .dash-play img { width: 35%; }
@@ -268,20 +341,20 @@
   .dash-activity { order: 5; }
   .dash-skills { order: 6; }
 }
+@media (max-width: 760px) {
+  .daybook-lead { grid-template-columns: minmax(0,1fr); gap: 12px; margin-bottom: 12px; }
+  .daybook-lead .daybook-landscape { min-height: 170px; padding: 19px 20px; gap: 12px; }
+  .daybook-greeting h1 { font-size: 35px; }
+  .daybook-greeting .welcome-date { margin-bottom: 6px; }
+  .daybook-greeting [data-next-arrangement] { margin-top: 6px; }
+}
 @container (max-width: 470px) {
-  .ta-dashboard .dash-stats { gap: 7px; }
-  .dash-metric { padding: 10px clamp(6px,2.2cqw,11px); gap: 4px; }
-  .dash-metric-label { font-size: 11px; gap: 4px; }
-  .dash-metric-icon svg { width: 14px; height: 14px; }
-  .dash-metric > strong { font-size: 26px; }
-  .dash-metric-arrow { display: none; }
-  .dash-agenda-row { grid-template-columns: 44px 9px minmax(0,1fr) auto; }
+  .dash-agenda-row { grid-template-columns: 44px 9px minmax(0,1fr) auto 13px; column-gap: 6px; }
   .dash-kind { max-width: 5.5em; }
-  .dash-agenda-row > svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dash-metric, .dash-play img { transition: none; }
-  .dash-metric:hover, .dash-play:hover img { transform: none; }
+  .dash-play img { transition: none; }
+  .dash-play:hover img { transform: none; }
 }
 .about-project { display: grid; gap: 20px; }
 .about-intro > span { font-size: 12px; font-weight: 650; color: var(--accent); }
@@ -339,7 +412,25 @@
 
 .dash-shortcut-items { display: flex; gap: 7px; flex-wrap: wrap; padding: 14px var(--dash-pad); }
 .shortcut-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--dash-highlight); color: var(--dash-accent); font-size: 13px; overflow-wrap: anywhere; }
-.shortcut-pill:hover { text-decoration:underline; }
+.shortcut-pill { min-height: 32px; }
+.dash-task-row > svg { color: var(--dash-muted); flex-shrink: 0; }
+@media (hover:hover) {
+  .daybook-signal:hover, .dash-review-notice:hover, .dash-add:hover { background: var(--dash-highlight); }
+  .daybook-signal:hover :is(strong,.signal-arrow), .dash-agenda-row:hover .dash-event-title strong, .dash-task-row:hover .dash-task-copy strong,
+  :is(.dash-agenda-row,.dash-task-row):hover > svg, .dash-call:hover strong { color: var(--dash-accent); }
+  :is(.dash-agenda-row,.dash-task-row,.dash-call,.dash-sample-call,.dash-day:not(.is-today)):hover { background: var(--dash-soft); }
+  .dash-day.is-today:hover, .shortcut-pill:hover { background: color-mix(in srgb, var(--dash-accent) 15%, var(--dash-paper)); }
+  .dash-link:hover { background: var(--dash-soft); text-decoration: underline; text-underline-offset: 3px; }
+}
+.ta-dashboard :is(.daybook-signal,.dash-agenda-row,.dash-task-row,.dash-call,.dash-sample-call,.dash-link,.dash-day,.dash-add,.shortcut-pill,.dash-review-notice,.start-choice):active {
+  background: color-mix(in srgb,var(--dash-accent) 17%,var(--dash-paper));
+}
+@media (pointer:coarse) {
+  .daybook-landscape .head-actions .btn, .daybook-greeting .next-arrangement,
+  .ta-dashboard :is(.dash-head .dash-link,.dash-add,.shortcut-pill,.dash-skills > .dash-link,.start-panel > .text-link) { min-height: 44px; }
+  .daybook-greeting .next-arrangement { margin-block: -6px; }
+  .dash-head .dash-link { margin-block: -9px; }
+}
 .page-head.recording-home-head { margin-bottom: 18px; }
 .recording-home-head h1 { font-size: clamp(25px,2.7vw,38px); }
 .recording-showcase {

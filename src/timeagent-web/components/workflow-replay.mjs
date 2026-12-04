@@ -55,7 +55,8 @@ export function bindReplay(root) {
     function stop() {
       clearTimeout(timer);
       timer = 0;
-      play.querySelector('span').textContent = current === steps.length-1 ? '重新播放' : '播放过程';
+      const ended = current === steps.length-1;
+      play.innerHTML = ico(ended ? 'reset' : 'play',14) + '<span>' + (ended ? '重新播放' : current ? '继续播放' : '播放过程') + '</span>';
     }
     function advance() {
       if (!player.isConnected || document.hidden || player.closest('details:not([open])')) return stop();
@@ -69,7 +70,7 @@ export function bindReplay(root) {
     play.addEventListener('click',() => {
       if (timer) return stop();
       if (current === steps.length-1) show(0);
-      play.querySelector('span').textContent = '暂停播放';
+      play.innerHTML = ico('pause',14) + '<span>暂停播放</span>';
       timer = setTimeout(advance,3200);
     });
     player.closest('details')?.addEventListener('toggle',event => { if (!event.currentTarget.open) stop(); });

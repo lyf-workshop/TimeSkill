@@ -72,6 +72,11 @@ function normalizedSteps(state, input, previous) {
 }
 
 export function saveShortcut(state, args) {
+  if (args.templateId === 'debate-prep' && args.steps?.some(step => step.categoryId === '@create-debate')) {
+    const {category} = saveCategory(state,{name:'辩论',color:'ochre'},false);
+    if (category.archived) saveCategory(state,{id:category.id,archived:false},true);
+    args = {...args,steps:args.steps.map(step => step.categoryId === '@create-debate' ? {...step,categoryId:category.id} : step)};
+  }
   const name = displayName(args.name,'快捷功能名称');
   const previous = args.id && state.shortcuts.find(item => item.id === args.id);
   if (args.id && !previous) invalid('找不到要编辑的快捷功能。',404);

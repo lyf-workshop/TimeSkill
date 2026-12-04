@@ -111,3 +111,185 @@ test('handles a concurrent modification and reports uncertainty if the post-writ
   } });
   await assert.rejects(uncertain.call('icloud_calendar_create', { calendarId: target, ...first, eventId }), { uncertain: true });
 });
+
+const deleteArgs = { accountId, calendarId: second, ...identity };
+const deleteName = 'icloud_calendar_delete_event';
+
+test('deletes only the approved version in its original calendar and checks its exact address for absence', async () => {
+  const { call, resources, requests } = ordinaryEventFixture();
+  const record = { body: content(), etag: identity.etag };
+  resources.set(second + resourceId, record);
+  resources.set(target + resourceId, record);
+  const { data } = await call(deleteName, deleteArgs);
+  assert.equal(data.accountId, accountId);
+  assert.equal(data.calendarId, second);
+  assert.equal(data.calendarName, '实验室');
+  assert.equal(data.resourceId, resourceId);
+  assert.equal(data.uid, identity.uid);
+  assert.equal(data.etag, identity.etag);
+  assert.equal(data.title, '研讨会');
+  assert.equal(data.start, '2026-12-04T07:00:00.000Z');
+  assert.equal(data.end, '2026-12-04T08:00:00.000Z');
+  assert.equal(data.deleted, true);
+  assert.equal(data.verified, true);
+  const eventRequests = requests.filter(req => req.method !== 'PROPFIND');
+  assert.deepEqual(eventRequests.map(req => req.method), ['GET', 'DELETE', 'GET']);
+  assert(eventRequests.every(req => req.url === second + resourceId));
+  assert.equal(eventRequests[1].headers['If-Match'], identity.etag);
+  assert.equal(resources.get(target + resourceId), record);
+  await assert.rejects(call(deleteName, deleteArgs), { httpStatus: 404, uncertain: false });
+  assert.equal(requests.filter(req => req.method === 'DELETE').length, 1);
+});
+
+test('requires deletion privilege and a current ordinary event identity before sending DELETE', async () => {
+  const book = privilege => collection(second, '实验室').replace('<D:write/>', `<D:${privilege}/>`);
+  const books = [book('unbind')];
+  const { call, resources, requests } = ordinaryEventFixture({ collections: books });
+  const address = second + resourceId;
+  for (const extra of ['ATTENDEE:mailto:guest@example.test', 'RRULE:FREQ=WEEKLY', 'X-TIMEAGENT-TYPE:course', 'X-BANXING-BLOCK-ID:focus']) {
+    resources.set(address, { body: content(extra), etag: identity.etag });
+    await assert.rejects(call(deleteName, deleteArgs), /普通日程/);
+  }
+  resources.set(address, { body: content(), etag: identity.etag });
+  await assert.rejects(call(deleteName, { ...deleteArgs, uid: 'elsewhere' }), { httpStatus: 412 });
+  await assert.rejects(call(deleteName, { ...deleteArgs, etag: '"stale"' }), { httpStatus: 412 });
+  await assert.rejects(call(deleteName, { ...deleteArgs, etag: '*' }), /当前版本/);
+  await assert.rejects(call(deleteName, { ...deleteArgs, accountId: 'other' }), /账户已变化/);
+  await assert.rejects(call(deleteName, { ...deleteArgs, calendarId: '*' }), /已发现的日历编号/);
+  await assert.rejects(call(deleteName, { ...deleteArgs, resourceId: '../other.ics' }), /资源标识/);
+  for (const privilege of ['read', 'write-content', 'bind']) {
+    books[0] = book(privilege);
+    await assert.rejects(call(deleteName, deleteArgs), /删除权限/);
+  }
+  assert.equal(requests.filter(req => req.method === 'DELETE').length, 0);
+  books[0] = book('unbind');
+  assert.equal((await call(deleteName, deleteArgs)).data.verified, true);
+});
+
+test('handles a race at DELETE and reports readback failures without retrying DELETE', async () => {
+  const address = second + resourceId;
+  const record = { body: content(), etag: identity.etag };
+  const raced = ordinaryEventFixture({ intercept(url, req, resources) {
+    if (req.method === 'DELETE') resources.set(url, { ...record, etag: '"new-version"' });
+  } });
+  raced.resources.set(address, record);
+  await assert.rejects(raced.call(deleteName, deleteArgs), { httpStatus: 412, uncertain: false });
+  assert.equal(raced.resources.get(address).etag, '"new-version"');
+
+  for (const status of [404, 410, 503]) {
+    const mock = ordinaryEventFixture({ intercept(url, req) {
+      if (req.method === 'DELETE') return new Response(null, { status });
+    } });
+    mock.resources.set(address, record);
+    await assert.rejects(mock.call(deleteName, deleteArgs), { httpStatus: status, uncertain: status === 503 });
+    assert.equal(mock.requests.filter(req => req.method === 'GET').length, 1);
+  }
+
+  for (const status of [200, 403, 503, 410]) {
+    let readCount = 0;
+    const mock = ordinaryEventFixture({ intercept(url, req) {
+      if (req.method === 'GET' && ++readCount === 2) return new Response(null, { status });
+    } });
+    mock.resources.set(address, record);
+    if (status === 410) assert.equal((await mock.call(deleteName, deleteArgs)).data.verified, true);
+    else await assert.rejects(mock.call(deleteName, deleteArgs), { uncertain: true });
+    assert.equal(mock.requests.filter(req => req.method === 'DELETE').length, 1);
+  }
+});
+
+test('undo creation conditionally deletes the newly created version, while a replay has no new undo', async () => {
+  const { call, resources } = ordinaryEventFixture();
+  const args = { calendarId: second, eventId, ...first };
+  const saved = await call('icloud_calendar_create', args);
+  assert.equal(saved.undo.name, deleteName);
+  assert.equal((await call('icloud_calendar_create', args)).undo, undefined);
+  const address = second + saved.data.resourceId;
+  const removed = await call(saved.undo.name, saved.undo.args);
+  assert.equal(removed.data.verified, true);
+  assert.equal(resources.has(address), false);
+  const next = await call('icloud_calendar_create', args);
+  resources.set(address, { ...resources.get(address), etag: '"edited-by-owner"' });
+  await assert.rejects(call(next.undo.name, next.undo.args), { httpStatus: 412, uncertain: false });
+  assert.equal(resources.get(address).etag, '"edited-by-owner"');
+});
+
+test('issues undo only for the accepted version and a confirmed new resource', async () => {
+  const args = { calendarId: second, eventId, ...first };
+  for (const responseTag of ['"accepted"', null]) {
+    const changed = ordinaryEventFixture({ intercept(url, req, resources) {
+      if (req.method !== 'PUT') return;
+      const changedBody = req.body.replace('END:VEVENT', 'DESCRIPTION:Changed elsewhere\r\nEND:VEVENT');
+      resources.set(url, { body: changedBody, etag: '"changed"' });
+      return new Response(null, { status: 201, headers: responseTag ? { ETag: responseTag } : {} });
+    } });
+    await assert.rejects(changed.call('icloud_calendar_create', args), { uncertain: true });
+  }
+  const replay = ordinaryEventFixture({ intercept(url, req, resources) {
+    if (req.method !== 'PUT') return;
+    resources.set(url, { body: req.body, etag: '"accepted"' });
+    return new Response(null, { status: 204 });
+  } });
+  const result = await replay.call('icloud_calendar_create', args);
+  assert.equal(result.created, false);
+  assert.equal(result.undo, undefined);
+});
+
+test('undo reschedule restores the entire original ICS using the post-change ETag even during a concurrent edit', async () => {
+  let race = false;
+  const { call, resources, requests } = ordinaryEventFixture({ intercept(url, req, records) {
+    if (race && req.method === 'PUT') records.set(url, { ...records.get(url), etag: '"concurrent"' });
+  } });
+  const address = second + resourceId;
+  const record = { body: content('SEQUENCE:9'), etag: identity.etag };
+  resources.set(address, record);
+  const moved = await call('icloud_calendar_update', { calendarId: second, ...identity, ...later });
+  const { name, args } = moved.undo;
+  assert.equal(name, 'icloud_calendar_restore_event');
+  assert.equal(args.originalIcs, record.body);
+  assert.equal(args.expectedEtag, moved.data.etag);
+  assert.equal(JSON.stringify(moved.data).includes('X-ORIGINAL'), false);
+  const recovered = await call(name, args);
+  assert.equal(resources.get(address).body, record.body);
+  assert.equal(recovered.data.start, '2026-12-04T07:00:00.000Z');
+  assert.equal(recovered.data.restored, true);
+  assert.equal(recovered.data.verified, true);
+  assert.equal(requests.filter(req => req.method === 'PUT').at(-1).headers['If-Match'], moved.data.etag);
+  await assert.rejects(call(name, args), { httpStatus: 412 });
+  const movedAgain = await call('icloud_calendar_update', { calendarId: second, ...identity, etag: recovered.data.etag, ...later });
+  race = true;
+  await assert.rejects(call(name, movedAgain.undo.args), { httpStatus: 412, uncertain: false });
+  assert.equal(resources.get(address).etag, '"concurrent"');
+});
+
+test('undo deletion recreates the original resource only while absent and verifies every original property', async () => {
+  let mutateRestoredBody = false;
+  const { call, resources, requests } = ordinaryEventFixture({ intercept(url, req, records) {
+    if (mutateRestoredBody && req.method === 'GET' && records.has(url)) {
+      const { body, etag } = records.get(url);
+      return new Response(body.replace('X-ORIGINAL:keep', 'X-ORIGINAL:changed'), { headers: { ETag: etag } });
+    }
+  } });
+  const address = second + resourceId;
+  const record = { body: content(), etag: identity.etag };
+  resources.set(address, record);
+  const { data, undo: { name, args } } = await call(deleteName, deleteArgs);
+  assert.equal(data.originalIcs, undefined);
+  assert.equal(args.restoreMode, 'recreate');
+  assert.equal(args.originalIcs, record.body);
+  await assert.rejects(call(name, { ...args, accountId: 'other' }), /账户已变化/);
+  await assert.rejects(call(name, { ...args, uid: 'other' }), /UID/);
+  const replacement = { body: content().replace(identity.uid, 'new-owner-event'), etag: '"unrelated"' };
+  resources.set(address, replacement);
+  await assert.rejects(call(name, args), { httpStatus: 412 });
+  assert.equal(resources.get(address), replacement);
+  resources.delete(address);
+  const recovered = await call(name, args);
+  assert.equal(recovered.data.verified, true);
+  assert.equal(recovered.data.accountId, accountId);
+  assert.equal(recovered.data.uid, identity.uid);
+  assert.equal(resources.get(address).body, record.body);
+  assert(requests.filter(req => req.method === 'PUT').every(req => req.url === address && req.headers['If-None-Match'] === '*'));
+  const deletedAgain = await call(deleteName, { ...deleteArgs, etag: recovered.data.etag });
+  mutateRestoredBody = true;
+  await assert.rejects(call(name, deletedAgain.undo.args), { uncertain: true });
+});

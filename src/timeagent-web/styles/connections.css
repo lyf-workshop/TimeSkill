@@ -1,0 +1,93 @@
+.connection-grid, .connection-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 16px;
+}
+.connection-card, .connection-identity, .connection-block {
+  padding: clamp(16px, 2vw, 24px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.connection-card { display: flex; flex-direction: column; align-items: stretch; }
+.connection-card-head, .connection-title, .connection-card-foot, .connection-sync, .connection-help {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+}
+.connection-card-head, .connection-card-foot { justify-content: space-between; }
+.connection-icon {
+  width: 40px; height: 40px; display: inline-grid; flex: none; place-items: center;
+  border-radius: 11px; background: var(--tint); color: var(--accent);
+}
+.connection-card h2, .connection-title h2, .connection-block h2, .connection-block h3 {
+  margin: 0;
+  line-height: 1.4;
+}
+.connection-card h2 { margin-top: 13px; font-size: 18px; }
+.connection-card h2 a:hover { color: var(--accent); }
+.connection-card p, .connection-identity p, .connection-block p {
+  color: var(--sub); line-height: 1.7; font-size: 14px;
+  margin: 7px 0 14px;
+}
+.connection-card-foot { border-top: 1px solid var(--line); padding-top: 11px; margin-top: auto; }
+.connection-status {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 999px;
+  padding: 3px 9px; background: var(--soft); color: var(--sub); font-size: 12px; font-weight: 620;
+}
+.connection-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.connection-status.active { background: var(--green-bg); color: var(--green-fg); }
+.connection-status.issue { background: var(--rose-bg); color: var(--rose-fg); }
+.connection-detail { display: grid; gap: 16px; }
+.connection-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.connection-toolbar .connection-back { margin-inline-end: auto; }
+.connection-toolbar + .connection-grid { margin-top: 12px; }
+.connection-back { justify-self: start; }
+.connection-title h2 { font-size: clamp(19px, 3vw, 27px); }
+.connection-title .connection-status { margin-inline-start: auto; }
+.connection-identity p:last-child, .connection-block p:last-child { margin-bottom: 0; }
+.connection-identity .connection-problem { color: var(--rose-fg); }
+.connection-block h2, .connection-block h3 { font-size: 17px; }
+.connection-sync { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 16px; }
+.connection-sync small, .connection-callback > span { font-size: 12px; color: var(--muted); }
+.connection-default { margin-top: 14px; }
+.connection-default h4 { margin: 0; font-size: 14px; }
+.connection-default-choices { display: flex; gap: 6px; flex-wrap: wrap; }
+.connection-operations { display: grid; margin-top: 9px; }
+.connection-operations button { display: flex; align-items: center; gap: 8px; padding: 12px 2px; text-align: left; color: var(--ink); }
+.connection-operations button + button { border-top: 1px solid var(--line); }
+.connection-operations button:hover { color: var(--accent); }
+.connection-operations button { padding-inline: 8px; border-radius: 6px; }
+.connection-card:focus-within { border-color: var(--control-edge); }
+@media (hover: hover) {
+  .connection-operations button:hover, .connection-modes button:not(.selected):hover { color: var(--accent); background: var(--control-hover); }
+}
+@media (pointer: coarse) {
+  .connection-grid .connection-card-foot .text-link, .connection-toolbar .text-link,
+  .connection-form .connection-modes button, .connection-default summary { min-height: 44px; }
+}
+.connection-operations small { margin-inline-start: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.connection-receipt { margin-top: 14px; }
+.connection-repo { margin: 10px 0; }
+.connection-repo summary { color: var(--accent); cursor: pointer; margin-bottom: 8px; }
+.connection-output:not(:empty) { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; overflow-wrap: anywhere; }
+.connection-output h3 { margin: 0; font-size: 14px; }
+.connection-result-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.connection-result-list li { display: grid; justify-items: start; gap: 3px; border-bottom: 1px solid var(--line); padding: 10px 0; }
+.connection-result-list strong, .connection-draft dd { font-size: 14px; }
+.connection-result-list small, .connection-draft dt { color: var(--muted); font-size: 12px; }
+.connection-result-list p { margin: 0; font-size: 13px; white-space: pre-wrap; }
+.connection-draft dt { margin-bottom: 3px; }
+.connection-draft dd { margin: 0 0 10px; }
+.connection-draft pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
+.connection-default summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.connection-tools { display: grid; gap: 11px; list-style: none; margin: 14px 0 0; padding: 0; }
+.connection-tools li { display: flex; gap: 9px; align-items: baseline; color: var(--sub); font-size: 14px; }
+.connection-tools svg { flex: none; align-self: start; margin-top: 3px; color: var(--accent); }
+.connection-form .connection-modes { width: fit-content; margin-bottom: 12px; }
+.connection-form .connection-modes button { min-height: 30px; }
+.connection-help { margin: 12px 0 16px; }
+.connection-form .command, .connection-block .command { margin: 8px 0 12px; max-width: 100%; }
+.connection-form .command code, .connection-block .command code { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.connection-form .command .btn, .connection-block .command .btn { flex: none; }
+@media (max-width: 550px) {
+  .connection-columns { grid-template-columns: minmax(0, 1fr); }
+  .connection-card-foot .text-link, .connection-help .text-link { min-height: 32px; display: inline-flex; align-items: center; }
+}

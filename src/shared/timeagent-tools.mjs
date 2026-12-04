@@ -35,12 +35,14 @@ export const toolDefinitions = [
   tool('check_conflicts','列出范围内的日程占用 events、两两冲突和生效的每周留空区间 ruleWindows。修改日程时传入 ignoreId。',{...bounds,ignoreId:string(240)}),
   tool('find_free_time','在每天 08:00–22:00 查询可容纳指定分钟数的连续时段，避开日程、专注块和每周留空规则。日历内排程用 calendarScope=workspace；核对本人真实空闲用 personal 并参照 coverage。',{...calendarBounds,minutes:int(1,1440)}),
   tool('create_event','新建校园安排。start/end 格式如 2026-12-03T15:00。仅当已选自定义类别有默认时长时可省略 end。重复通知可用稳定的 sourceKey 去重。',{...event},['title','start'],true),
-  tool('update_event','按原日程或系列 ID 更新，重复安排作用于整组。',{id:string(240),...event},['id'],true),
+  tool('update_event','按原日程或系列 ID 更新，重复安排作用于整组。expected 可提供改动字段之前的值。',{id:string(240),...event,expected:object(event)},['id'],true),
   tool('delete_event','按 ID 删除日程或整个重复系列。',{id:string(240)},['id'],true),
   tool('list_tasks','查询长期任务及其拆解、优先级和完成百分比。',{sourceKey:string(240),status:enumeration(['all','open','done'])}),
   tool('list_deadlines','按截止时间排序查询未完成任务。',bounds),
   tool('create_task','创建长期任务、设置截止日期和估时。',task,['title','dueAt','estimateMinutes'],true),
-  tool('update_task','更新目标、估时、截止时间或实际完成百分比。',{id:string(240),...task},['id'],true),
+  tool('update_task','更新目标、估时、截止时间或实际完成百分比。expected 可核对字段旧值。completedSteps 按子任务 ID 修改勾选并自动汇总估时和进度。',{
+    id:string(240),...task,expected:object(task),completedSteps:{type:'array',minItems:1,maxItems:40,items:object({id:string(120),done:bool},['id','done'])}
+  },['id'],true),
   tool('save_subtasks','保存有序子任务、分钟数和完成标记，自动汇总估时和已完成比例。',{id:string(240),subtasks:{type:'array',items:step,minItems:1,maxItems:40}},['id','subtasks'],true),
   tool('list_planning_rules','列出工作区的每周留空规则与连续专注偏好，包含启用状态。'),
   tool('save_planning_rule','保存个人排程规则。创建需 name、kind。weekly_block 需 weekdays（周一=1，周日=7）及同日起止 startTime/endTime；focus_preference 需 keywords 及连续分钟数 minutes。通过 id 修改，enabled 可以停用或恢复。',{
@@ -49,7 +51,7 @@ export const toolDefinitions = [
     keywords:{type:'array',items:string(40),minItems:1,maxItems:12},minutes:int(1,840)
   },[],true),
   tool('plan_tasks','从截止时间反向安排剩余工作，避开固定日程和每周留空，尽可能满足匹配的连续专注偏好。ruleNotes 解释规则实际效果。',{from:dayOrTime},[],true),
-  tool('import_ics','解析并按 UID 导入或更新 ICS 日程。',{text:string(500_000)},['text'],true),
+  tool('import_ics','解析并按 UID 导入或更新 ICS 日程。',{text:string(500_000),replacePdfCourses:{type:'boolean',description:'课表核对页确认时，用完整教学周替换此次勾选的 PDF 课程系列。'}},['text'],true),
   tool('export_ics','导出本工作区日程及已安排的专注时段为 ICS。'),
   tool('list_categories','查看本工作区的自定义日程类别及归档状态。'),
   tool('create_category','创建自定义日程类别，同名返回已有类别。',{name:string(40),color:enumeration(categoryColors),defaultMinutes},['name'],true),

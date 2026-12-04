@@ -65,10 +65,22 @@ const providers = {
 
 export const managedIntegrationIds = Object.keys(providers);
 
+const calendarId = field('GOOGLE_CALENDAR_ID', '目标日历 ID（留空使用主日历）', { optional: true, placeholder: 'primary' });
+const googleCalendar = {
+  name: 'Google 日历', description: '授权并选择要同步的 Google 日历。可在 Google 日历的「设置和共享 → 集成日历」查看目标 ID。',
+  fields: [...googleClient('GOOGLE'), field('GOOGLE_REFRESH_TOKEN', '已有 Refresh Token', { secret: true }), calendarId],
+  oauth: google('GOOGLE', ['calendar.events'], [calendarId]),
+  help: [link('Google Calendar API 授权范围', 'https://developers.google.com/workspace/calendar/api/auth'),
+    link('Google 桌面应用授权', 'https://developers.google.com/identity/protocols/oauth2/native-app')],
+};
+function providerDefinition(id) {
+  return id === 'google-calendar' ? googleCalendar : Object.hasOwn(providers, id) ? providers[id] : undefined;
+}
+
 export function isManagedOAuthCallback(req) {
   if (req.method !== 'GET') return false;
   const id = callbackPattern.exec(String(req.url).split('?', 1)[0])?.[1];
-  return Boolean(id && Object.hasOwn(providers, id) && providers[id].oauth);
+  return Boolean(id && providerDefinition(id)?.oauth);
 }
 
 function credentialsFor(fields, input) {
@@ -118,12 +130,18 @@ async function exchangeOAuth(id, oauth, attempt, code, fetch) {
   return credentials;
 }
 
-export function createManagedIntegrationRoutes({ list, save, reload, fetch = globalThis.fetch, attempts = new Map() }) {
+export function createManagedIntegrationRoutes({ list, save, saveGoogleCalendar, reload, fetch = globalThis.fetch, attempts = new Map() }) {
+  const persist = (id, credentials) => id === 'google-calendar' ? saveGoogleCalendar(credentials) : save(id, credentials);
   return {
-    async describe(origin) {
+    async describe(origin, { googleCalendarConfigured } = {}) {
       const connected = new Set(await list());
-      return managedIntegrationIds.map(id => {
-        const { name, description, fields, help, oauth } = providers[id];
+      const ids = [...managedIntegrationIds];
+      if (saveGoogleCalendar && typeof googleCalendarConfigured === 'boolean') {
+        ids.push('google-calendar');
+        if (googleCalendarConfigured) connected.add('google-calendar');
+      }
+      return ids.map(id => {
+        const { name, description, fields, help, oauth } = providerDefinition(id);
         return { id, name, description, fields, help, configured: connected.has(id), primary: oauth ? 'oauth' : 'credential',
           ...(oauth && { oauthFields: oauth.fields, redirectUri: callbackUrl(origin, id), oauthHelp: oauth.help }) };
       });
@@ -132,11 +150,12 @@ export function createManagedIntegrationRoutes({ list, save, reload, fetch = glo
       res.once('finish', () => { void reload().catch(() => {}); });
     },
     async start(id, input, origin, res) {
-      if (!Object.hasOwn(providers, id)) throw new RequestError('找不到该应用引导。', 404);
+      const provider = providerDefinition(id);
+      if (!provider || (id === 'google-calendar' && !saveGoogleCalendar)) throw new RequestError('找不到该应用引导。', 404);
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new RequestError('应用授权参数无效。');
-      const { fields, oauth } = providers[id];
+      const { fields, oauth } = provider;
       if (input.oauth !== true) {
-        await save(id, credentialsFor(fields, input.credentials));
+        await persist(id, credentialsFor(fields, input.credentials));
         this.reloadAfter(res);
         return { configured: true };
       }
@@ -152,7 +171,7 @@ export function createManagedIntegrationRoutes({ list, save, reload, fetch = glo
       authorization.search = new URLSearchParams({ response_type: 'code', client_id: credentials[oauth.keys[0]],
         redirect_uri: redirectUri, scope: oauth.scopes.join(' '), state, code_challenge_method: 'S256',
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), ...oauth.options }).toString();
-      attempts.set(state, { id, credentials, browser, verifier, redirectUri, expiresAt: Date.now() + fiveMinutes });
+      attempts.set(state, { id, credentials, browser, verifier, redirectUri, returnToConnections: input.returnTo === 'connections', expiresAt: Date.now() + fiveMinutes });
       res.setHeader('Set-Cookie', proofCookie(redirectUri, browser));
       return { authorizationUrl: authorization.href };
     },
@@ -168,14 +187,15 @@ export function createManagedIntegrationRoutes({ list, save, reload, fetch = glo
         const code = url.searchParams.get('code');
         if (code && code.length <= 4096 && !url.searchParams.has('error')) {
           try {
-            const credentials = await exchangeOAuth(id, providers[id].oauth, attempt, code, fetch);
-            await save(id, credentials);
+            const credentials = await exchangeOAuth(id, providerDefinition(id).oauth, attempt, code, fetch);
+            await persist(id, credentials);
             connected = true;
             this.reloadAfter(res);
           } catch { /* The workbench shows a retry message and no remote credentials. */ }
         }
       }
-      res.writeHead(303, { Location: `/?${connected ? 'connected' : 'connectError'}=${id}#integrations`, 'Cache-Control': 'no-store' });
+      const destination = attempt?.returnToConnections && attempt.id === id ? 'connections/' + id : 'integrations';
+      res.writeHead(303, { Location: `/?${connected ? 'connected' : 'connectError'}=${id}#${destination}`, 'Cache-Control': 'no-store' });
       res.end();
     },
   };

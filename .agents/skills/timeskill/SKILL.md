@@ -1,11 +1,17 @@
 ---
 name: timeskill
-description: 在浏览器打开与当前 Agent 共用的个人工作台或日历，查询课表和空档，规划任务，记住固定留空时段和专注偏好，管理日程、待办、提醒与快捷功能；按个人偏好选择 iCloud 日历，创建或改期并核对原记录。
+description: 在浏览器打开与当前 Agent 共用的个人工作台或日历，查询课表和空档，规划任务，记住固定留空时段和专注偏好，管理日程、待办、提醒与快捷功能；按个人偏好选择 iCloud 日历，创建、改期或经确认删除普通日程，并核对结果。
 ---
 
 # TimeSkill 日程管理 Skill
 
 TimeSkill 是供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder 调用的日程管理 Skill。用户用日常语言问自己的安排时直接使用此技能。个人工作台的浏览器日历和 Agent 共用同一份数据。MCP 服务名为 `lifepilot`。工具在不同 Agent 中可能带有前缀，按当前会话实际发现的名称调用。
+
+## 批量分类前先询问
+
+主动整理一批任务时，先在聊天里问用户是否要分类，并确认这批任务的范围和分类方式。可以举类别名称作选项，等用户明确同意后再把具体任务分组。用户已在本次对话确认过的范围和方式可直接沿用。
+
+例如，先问「要把这批任务按学习、科研和生活分组吗？你也可以换一组类别。」同意后展示分组结果。将在某本日历中创建日程、或把本次选择保存为长期偏好时，再按用户对相应操作的授权办理。
 
 ## 把普通日程写入 iCloud 的哪一本日历
 
@@ -18,7 +24,9 @@ TimeSkill 是供 Codex、OpenClaw、Claude Code、Gemini CLI 和 Qoder 调用的
 
 **改期先找原件。** 用户说“把刚才那场组会推迟半小时”时，用 `icloud_calendar_shift({sourceApprovalId: 原提案编号, minutes: 30})`。提前半小时传 `-30`。服务端用原回执计算起止时间并保留原时长，Agent 只需给出真实回执编号和分钟数。用户给出全新的起止时间时，用 `icloud_calendar_update` 的 `sourceApprovalId`、`start`、`end` 提交；资源标识和事件版本由服务端从回执取出。如果没有原提案或版本已变化，直接用 `icloud_calendar_list` 在原日历和原时间段查找。这是只读查询，已知标题、日期时可以直接办理；技术标识由工具提供。同名多条时按日期或地点确认。用原查询所属的 `accountId`、`calendarId`、选中事件的 `resourceId`、`uid`、`etag` 及新的起止时间调用 `icloud_calendar_update`。仅改时间时省略标题和地点。既有事件始终留在原日历；版本过期先重读，核对他人改了什么。重复系列、全天事项或带参会者的邀请等超出普通定时事件支持范围时说明原因，保留原件。
 
-**确认与回执。** 事件提案返回 `pending` 时，把目标、时间和个人工作台「执行记录 → 审批外部写入」告知用户。同一次请求重试沿用原请求号。用 `get_proposal_status` 查同一提案；成功且取得 `readback` 后，报告实际日历、标题、当地时间和地点。结果待核对时，根据 `verification` 的目标日历和事件标识到原日历查证。只写入工作台则报告工作台。Apple 提醒事项清单需要单独授权的清单工具。
+**删除普通日程。** 用 `icloud_calendar_delete_event` 提交最近一次成功创建或改期的 `sourceApprovalId`。从其他客户端创建的日程，先在原日历查询，再提交实际的 `accountId`、`calendarId`、`resourceId`、`uid` 和 `etag`。同名时用日期和时间区分。用户确认后，根据删除回执核实原资源已不存在。
+
+**确认与回执。** 事件提案返回 `pending` 时，在当前对话展示目标日历、标题、起止时间、将做的改动。用户明确同意后，用 `confirm_icloud_event_proposal({approvalId, decision:"approve"})` 确认本客户端的对应提案。用户明确拒绝则传 `decision:"reject"`。保留同一决定的请求号供重试。多条相似或参数变动时重新核对。用户也可以在工作台「待确认事项」批准或拒绝，并在执行记录中撤回已执行的新增、改期或删除。同机私聊中，可用 `open_workbench({page:"approvals",approvalId:实际提案编号,browserLocation:"same-device"})` 直达该提案。连接应用可用 `page:"connections"`，通过 `provider` 指定应用。同一次请求重试沿用原请求号。用 `get_proposal_status` 查同一提案；成功且取得 `readback` 后，报告实际日历、标题、当地时间和地点。结果待核对时，根据 `verification` 的目标日历和事件标识到原日历查证。只写入工作台则报告工作台。Apple 提醒事项清单需要单独授权的清单工具。
 
 ## 在浏览器打开自己的工作台
 
